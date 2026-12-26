@@ -13,7 +13,7 @@ use std::{
 };
 
 use windows_sys::Win32::{
-    Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0},
+    Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, SYSTEMTIME, WAIT_OBJECT_0},
     Storage::FileSystem::GetDiskFreeSpaceExW,
     System::{
         JobObjects::{
@@ -21,6 +21,7 @@ use windows_sys::Win32::{
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
             SetInformationJobObject, TerminateJobObject,
         },
+        SystemInformation::GetLocalTime,
         Threading::{
             CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenProcess,
             PROCESS_SYNCHRONIZE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
@@ -148,6 +149,21 @@ impl Only {
     }
 }
 
+/// Короткое имя папки для замков и сигналов: у каждой установки и каждой папки данных они свои.
+pub fn short_name(folder: &std::path::Path) -> String {
+    let path = folder.to_string_lossy().to_lowercase().replace('/', "\\");
+    let sum = path.trim_end_matches('\\').bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{sum:016x}")
+}
+
+/// Дата и время по часам человека: 2026-12-27 14-05-09. Годится для имени папки.
+pub fn stamp() -> String {
+    let mut t = SYSTEMTIME::default();
+    // SAFETY: Windows заполняет нашу структуру.
+    unsafe { GetLocalTime(&raw mut t) };
+    format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
 /// Окно Windows с одной кнопкой: для случаев, когда своё окно открыть не удалось.
 pub fn tell(text: &str) {
     // SAFETY: строки заканчиваются нулём и живут до конца вызова.
@@ -251,6 +267,13 @@ mod tests {
         assert!(Only::claim(&name).is_none());
         drop(first);
         assert!(Only::claim(&name).is_some());
+    }
+
+    #[test]
+    fn one_folder_has_one_name_however_it_is_written() {
+        let name = |p: &str| short_name(std::path::Path::new(p));
+        assert_eq!(name(r"C:\Программы\Скала"), name("c:/программы/скала/"));
+        assert_ne!(name(r"C:\Скала"), name(r"C:\Скала 2"));
     }
 
     #[test]

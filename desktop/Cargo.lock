@@ -3069,7 +3069,10 @@ dependencies = [
 name = "skala-launcher"
 version = "1.2.0"
 dependencies = [
+ "serde_json",
  "skala-core",
+ "tauri-winres",
+ "windows",
 ]
 
 [[package]]

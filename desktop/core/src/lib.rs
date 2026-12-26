@@ -12,6 +12,9 @@ pub mod win;
 
 pub use semver::Version;
 
+/// Имя программы для Windows: по нему панель задач понимает, что ярлык и окно одно и то же.
+pub const APP_ID: &str = "ElPsy77.SkalaSlides";
+
 /// Что пошло не так. Текст показывается человеку как есть.
 #[derive(Debug)]
 pub enum Trouble {
