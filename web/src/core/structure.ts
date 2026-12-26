@@ -121,7 +121,9 @@ export function findStructure(lines: string[], gaps: number[] = []): Segment[] {
         if (!m || m.score < 4 || tried.has(`${i}-${m.a}`)) continue;
         tried.add(`${i}-${m.a}`);
         const places = everywhere(i, m.a);
-        const value = (places.length - 1) * (start[m.a]! - start[i]!) + (m.a - i) * 0.1;
+        // Строка с названием звучит чаще самого припева, но припев — всё, что поют вокруг неё.
+        const title = places.some((p) => p.to - p.from === 1);
+        const value = (places.length - 1) * (start[m.a]! - start[i]!) * (title ? 0.4 : 1) + (m.a - i) * 0.1;
         if (places.length > 1 && (!best || value > best.value)) best = { places, value };
       }
     }
