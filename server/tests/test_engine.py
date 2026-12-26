@@ -42,12 +42,14 @@ def engine(home, monkeypatch):
     return e
 
 
-def test_progress_only_grows_and_reaches_the_end(engine):
+@pytest.mark.parametrize("language", ["ru", "auto"])
+def test_progress_only_grows_and_reaches_the_end(engine, language):
     seen = []
-    r = engine.transcribe("песня.mp3", "ru", report=lambda stage, f: seen.append(f))
+    r = engine.transcribe("песня.mp3", language, report=lambda stage, f: seen.append(f))
     assert seen == sorted(seen) and seen[-1] == pytest.approx(1.0)
+    assert max(b - a for a, b in zip(seen, seen[1:])) < 0.25  # полоса не замирает и не прыгает
     assert r["words"] and r["duration"] == pytest.approx(60)
-    assert engine.made[0].language == "ru"
+    assert engine.made[0].language == language
 
 
 def test_graphics_card_failure_falls_back_to_the_processor(engine):
@@ -105,6 +107,72 @@ def test_phrase_lost_in_long_windows_is_heard_again_separately(home, monkeypatch
     monkeypatch.setattr("skala.asr.engine.decode", lambda *_: loud(13))
     e = Engine(home.models, build=Forgetful, devices=["cpu"])
     assert len(e.transcribe("песня.mp3", "ru")["words"]) >= 5
+
+
+class Polyglot:
+    """Поёт на том языке, каким сдвигом помечен звук, см. sung(). Ошибается как настоящая модель:
+    без подсказки пишет английский русскими буквами, а с подсказкой «английский» портит остальное."""
+
+    SHIFT = {"ru": 0.0, "en": 0.5, "en ясно": 1.0, "одна строчка": 1.5, "kk": -0.5, "проигрыш": -1.5}
+    ANSWERS = {  # без подсказки и с подсказкой: слово и логарифм уверенности
+        "ru": ((" свет", -0.2), (" свит", -0.1)),  # уверена, но буквы русские
+        "en": ((" лайт", -0.9), (" light", -0.1)),
+        "en ясно": ((" light", -0.1), (" light", -0.2)),
+        "одна строчка": ((" светлым-светло light", -0.2), (" свит", -0.3)),  # английского в отрезке мало
+        "kk": ((" жұлдыз", -0.4), (" zhuldyz", -0.6)),  # буквы латинские, но уверенности меньше
+        "проигрыш": (None, (" la", -1.2)),  # слов нет, а с подсказкой чудятся
+    }
+
+    def __init__(self):
+        self.hints = []
+
+    def recognize(self, x, language=None):
+        self.hints.append(language)
+        shift = float(x.mean() / x.std())
+        answer = self.ANSWERS[min(self.SHIFT, key=lambda k: abs(self.SHIFT[k] - shift))][language == "en"]
+        at = [i + 0.2 for i in range(0, int(len(x) / 16000), 2)] if answer else []
+        return SimpleNamespace(tokens=[answer[0]] * len(at) if answer else [], timestamps=at, logprobs=[answer[1]] * len(at) if answer else [])
+
+
+def sung(*parts):
+    """Песня из кусков по 48 секунд."""
+    return np.concatenate([loud(48) + 0.1 * Polyglot.SHIFT[p] for p in parts], axis=1).astype(np.float32)
+
+
+@pytest.fixture
+def sing(home, monkeypatch):
+    def run(*parts, language="auto"):
+        model = Polyglot()
+        monkeypatch.setattr("skala.asr.engine.decode", lambda *_: sung(*parts))
+        r = Engine(home.models, build=lambda _: model, devices=["cpu"]).transcribe("песня.mp3", language)
+        return {w["w"] for w in r["words"]}, model.hints
+
+    return run
+
+
+def test_english_song_is_written_in_english_without_choosing_the_language(sing):
+    assert sing("en", "en")[0] == {"light"}
+
+
+@pytest.mark.parametrize("language, word", [("ru", "свет"), ("kk", "жұлдыз")])
+def test_russian_and_kazakh_songs_do_not_suffer_from_the_search_for_english(sing, language, word):
+    words, hints = sing(language, "проигрыш" if language == "kk" else language, language)
+    assert words == {word}
+    assert hints.count("en") < hints.count("auto")  # английского нет: второй проход вдвое короче
+
+
+def test_verses_and_chorus_in_different_languages_are_both_heard(sing):
+    assert sing("ru", "en", "kk", "en")[0] == {"свет", "light", "жұлдыз"}
+
+
+@pytest.mark.parametrize("part", ["en ясно", "одна строчка"])
+def test_english_is_looked_for_to_the_end_once_it_is_heard(sing, part):
+    hints = sing(part, part)[1]
+    assert hints.count("en") == hints.count("auto")
+
+
+def test_language_chosen_by_hand_is_not_questioned(sing):
+    assert set(sing("en", language="ru")[1]) == {"ru"}
 
 
 def wait(runner, job, *states, timeout=5):

@@ -54,6 +54,7 @@ def test_kazakh_song_is_transcribed(engine):
     assert times == sorted(times) and 0 < times[0] < 20 and times[-1] < r["duration"]
 
 
-def test_sound_without_words_gives_no_invented_text(engine, tmp_path):
+@pytest.mark.parametrize("language", ["ru", "auto"])
+def test_sound_without_words_gives_no_invented_text(engine, tmp_path, language):
     with pytest.raises(NoVoice):
-        engine.transcribe(write_audio(tmp_path, "wav", seconds=8), "ru")
+        engine.transcribe(write_audio(tmp_path, "wav", seconds=8), language)

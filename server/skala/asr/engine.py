@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..media import decode
-from .merge import Word, fill_gaps, loud_gaps, mend, tokens_to_words
+from .merge import Word, better, fill_gaps, latin, loud_gaps, mend, tokens_to_words, weight
 from .vocals import MODEL_FILE as VOCALS_FILE
 from .vocals import RATE as VOCALS_RATE
 from .vocals import VocalSeparator
@@ -222,20 +222,33 @@ class Engine:
             for a, b in split_by_quiet(quiet, RATE, target)
         ]
         heard: list[list[Word]] = [[], []]
-        total, done = sum(b - a for _, a, b, _ in plan) or 1, 0
         gains = [0.9 / max(float(np.abs(s).max(initial=0)), 1e-6) for s in (mix, second)]
+        # Без подсказки модель пишет часть английских слов русскими буквами, поэтому каждый отрезок
+        # слушаем ещё и с подсказкой. Ни одного английского слова в первом проходе: во втором не ищем.
+        seek, found = language == "auto", False
+        turns = (2 if seek else 1, 1)
+        total, done = sum((b - a) * turns[n] for _, a, b, n in plan) or 1, 0
+
+        def ask(piece: np.ndarray, hint: str, start: float) -> list[Word]:
+            r = model.recognize(piece, language=hint)
+            return tokens_to_words(r.tokens or [], r.timestamps or [], r.logprobs or [], start)
 
         def listen(signal: np.ndarray, a: int, b: int, gain: float) -> list[Word]:
+            nonlocal found
             piece = signal[a:b]
             if len(piece) <= RATE // 4 or _rms(piece) * gain <= 0.003:
                 return []
-            r = model.recognize(piece * gain, language=language)
-            return tokens_to_words(r.tokens or [], r.timestamps or [], r.logprobs or [], a / RATE)
+            words = ask(piece * gain, language, a / RATE)
+            if seek:
+                words = better(words, ask(piece * gain, "en", a / RATE))
+                found = found or latin(words) > 0
+            return words
 
         for signal, a, b, n in plan:
+            seek = seek and (n == 0 or found)
             step("listen", listen_from + (0.93 - listen_from) * done / total)
             heard[n] += listen(signal, a, b, gains[n])
-            done += b - a
+            done += (b - a) * turns[n]
 
         cuts = [[a / RATE for _, a, _, m in plan if m == n and a > 0] for n in (0, 1)]
         words = _best(heard[0], heard[1], cuts, duration)
@@ -274,8 +287,7 @@ class Engine:
 
 def _best(a: list[Word], b: list[Word], cuts: list[list[float]], duration: float) -> list[Word]:
     """Основным берём проход, где уверенно услышано больше. Второй чинит стыки и закрывает пропуски."""
-    weight = [sum(w["p"] for w in x) for x in (a, b)]
-    n = 0 if weight[0] >= weight[1] * 0.97 else 1
+    n = 0 if weight(a) >= weight(b) * 0.97 else 1
     main, other = (a, b) if n == 0 else (b, a)
     return fill_gaps(mend(main, cuts[n], other, cuts[1 - n]), other, duration)
 

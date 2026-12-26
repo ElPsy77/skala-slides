@@ -55,6 +55,25 @@ def tokens_to_words(tokens, stamps, logprobs, offset: float) -> list[Word]:
     return out
 
 
+def weight(words: list[Word]) -> float:
+    """Сколько услышано уверенно: и больше слов, и твёрже каждое."""
+    return sum(w["p"] for w in words)
+
+
+def latin(words: list[Word]) -> float:
+    """Доля латинских букв."""
+    letters = [c for w in words for c in w["w"].lower() if c.isalpha()]
+    return sum("a" <= c <= "z" for c in letters) / max(1, len(letters))
+
+
+def better(words: list[Word], english: list[Word]) -> list[Word]:
+    """Отрезок услышан дважды: без подсказки и как английский. Второму ответу верим, если он и правда
+    английский и модель в нём увереннее. Слабый не берём: на проигрыше ей чудятся слова."""
+    sure = weight(english)
+    fits = latin(english) > 1 / 3 and sure > weight(words) and sure >= _MIN_CONFIDENCE * len(english)
+    return english if fits else words
+
+
 def _key(w: str) -> str:
     return re.sub(r"\W+", "", w.lower().replace("ё", "е"))
 
