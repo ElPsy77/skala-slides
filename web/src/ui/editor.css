@@ -1,0 +1,162 @@
+/* Три зоны: слева текст, в середине тёмный зал со слайдом, справа оформление. */
+.editor { display: grid; grid-template: 56px minmax(0, 1fr) / clamp(340px, 27vw, 430px) minmax(0, 1fr) 296px; grid-template-areas: "top top top" "text stage design"; height: 100dvh; }
+.editor > .top { grid-area: top; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.editor > .tabs { display: none; }
+.deck-title { min-width: 0; width: 300px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font-size: 16px; font-weight: 600; text-overflow: ellipsis; }
+.deck-title:hover { border-color: var(--line); }
+.deck-title:focus { outline: none; border-color: var(--sand); background: var(--field); }
+.save { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.save.bad { color: var(--alarm); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.split-button { display: flex; margin-left: 4px; }
+.split-button > .button:first-child { border-radius: 8px 0 0 8px; }
+.split-button > .button:nth-child(2) { padding: 0 8px; border-left: 1px solid rgb(26 20 18 / 0.35); border-radius: 0 8px 8px 0; }
+.link { padding: 0; border: 0; background: none; color: var(--sand); text-decoration: underline; text-underline-offset: 3px; font: inherit; }
+.link:hover:not(:disabled) { color: var(--milk); }
+.warn { color: var(--alarm); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* --- текст --- */
+.text-panel { grid-area: text; padding: 8px 10px 80px; border-right: 1px solid var(--line); background: var(--panel); scroll-padding: 60px 0; }
+.song { position: relative; padding: 12px 0 20px; }
+.song + .song { border-top: 1px solid var(--line); }
+.song > header { display: flex; align-items: center; gap: 2px; }
+.song > header input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; font-size: 20px; font-weight: 600; text-overflow: ellipsis; }
+.song > header input::placeholder { color: var(--milk); opacity: 0.75; }
+.song > header input:hover { border-color: var(--line); }
+.song > header input:focus { outline: none; border-color: var(--sand); background: var(--field); }
+.listen { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px 34px; padding: 3px 0; border: 0; background: none; color: var(--muted); font-size: 13px; }
+.listen:hover { color: var(--milk); text-decoration: underline; text-underline-offset: 3px; }
+.dragging-song .song > :not(header) { display: none; }
+.dragging-song .song { padding: 6px 0; }
+
+.part { position: relative; margin-top: 10px; padding-bottom: 6px; border-radius: 8px; }
+/* Припев и его повторы видны сразу: чуть светлее остального. */
+.part.chorus { background: #2e211a; }
+.part > header { display: flex; align-items: center; gap: 6px; min-height: 34px; padding-right: 4px; }
+.part-name { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 0; border-radius: 5px; background: none; color: var(--muted); font-weight: 600; }
+.part.chorus .part-name { color: var(--sand); }
+.part-name:hover { background: var(--hover); color: var(--milk); }
+.part > header .icon-button { width: 28px; height: 28px; }
+
+.grip { display: grid; place-items: center; flex: none; width: 30px; padding: 0; border: 0; border-radius: 5px; background: none; color: #8f7360; cursor: grab; touch-action: none; }
+.part > header .grip, .song > header .grip { height: 28px; }
+.grip:hover { color: var(--milk); background: var(--hover); }
+.slide-row { position: relative; display: flex; gap: 4px; margin: 0 6px 4px 0; border-radius: 6px; }
+.slide-row .grip { align-self: stretch; padding-top: 9px; align-content: start; }
+.slide-row .grip > * { grid-area: 1 / 1; }
+.slide-row .grip svg { opacity: 0; }
+.slide-row .grip:hover svg { opacity: 1; }
+.slide-row .grip:hover .no { opacity: 0; }
+.no { color: var(--muted); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.slide-row.selected .no { color: var(--milk); }
+.grow-text { display: grid; }
+.grow-text::after, .grow-text textarea { grid-area: 1 / 1; width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; }
+.grow-text::after { content: attr(data-text); visibility: hidden; }
+.grow-text textarea { display: block; height: 100%; overflow: hidden; resize: none; background: var(--field); }
+.grow-text textarea:hover { border-color: #5a4030; }
+.slide-row.selected textarea { border-color: var(--sand); background: #120c0a; }
+.tools { display: flex; gap: 2px; padding: 3px 0 5px; }
+.slide-row.repeat { margin-bottom: 0; }
+.slide-row.repeat button { display: flex; gap: 4px; width: 100%; padding: 4px 6px 4px 0; border: 0; border-radius: 6px; background: none; text-align: left; color: var(--muted); }
+.slide-row.repeat .no { flex: none; width: 30px; text-align: center; }
+.slide-row.repeat .line { overflow: hidden; padding: 0 11px 0 4px; text-overflow: ellipsis; white-space: nowrap; }
+.slide-row.repeat button:hover { background: var(--hover); color: var(--milk); }
+.slide-row.repeat.selected button { background: var(--selected); color: var(--milk); }
+.drop-before::before, .drop-after::before { content: ""; position: absolute; z-index: 3; right: 0; left: 0; height: 3px; border-radius: 2px; background: var(--amber); }
+.drop-before::before { top: -4px; }
+.drop-after::before { bottom: -4px; }
+.drag-chip { width: max-content; max-width: 300px; padding: 8px 14px; overflow: hidden; border: 1px solid var(--sand); border-radius: 8px; background: var(--raised); box-shadow: 0 10px 30px rgb(0 0 0 / 0.5); text-overflow: ellipsis; white-space: nowrap; cursor: grabbing; }
+.add-song { width: 100%; margin-top: 12px; }
+
+/* --- зал --- */
+.stage { grid-area: stage; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; min-width: 0; background: var(--hall); }
+.stage .bar { display: flex; justify-content: center; padding: 14px 16px 0; }
+.stage .segmented { background: transparent; }
+.hall { container-type: size; display: grid; place-items: center; margin: 16px 28px; min-height: 0; }
+.device { position: relative; width: min(100cqw, 100cqh * var(--ratio), var(--seen, 100cqw)); transition: width 0.25s ease-out; }
+.hall.projector .device { box-shadow: 0 0 140px rgb(255 246 236 / 0.05); }
+.hall.laptop .device { width: min(86cqw, 92cqh * var(--ratio)); padding: 1.2%; border-radius: 12px 12px 0 0; background: #050403; box-shadow: 0 0 0 1px #4a352a; }
+.hall.laptop .device::after { content: ""; position: absolute; top: 100%; left: -6%; width: 112%; height: 3.4cqh; border-radius: 2px 2px 14px 14px; background: #4a352a; }
+.hall.phone .device { width: min(100cqw, 96cqh * var(--ratio)); padding: 1.1cqh; border-radius: 4.6cqh; background: #050403; box-shadow: 0 0 0 1px #5a4030; }
+.hall.phone .slide-view { border-radius: 3.6cqh; }
+.under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; padding: 0 28px; }
+.under .count { min-width: 74px; text-align: center; font-variant-numeric: tabular-nums; }
+.under .which { padding-left: 8px; font-weight: 500; }
+.under .which .muted { padding-left: 6px; font-weight: 400; }
+.remarks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; color: var(--sand); font-size: 13px; }
+.remarks li { display: flex; align-items: center; gap: 6px; }
+.distance { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 28px 0; font-size: 13px; }
+.distance label { font-weight: 500; }
+.distance input[type="range"] { flex: 1 1 140px; max-width: 320px; }
+.distance output { min-width: 66px; font-variant-numeric: tabular-nums; }
+.distance .input { width: 56px; min-height: 28px; padding: 2px 6px; text-align: center; }
+.distance .beyond { color: var(--alarm); }
+.strip { display: flex; gap: 4px; margin-top: 12px; padding: 0 25px 14px; }
+.thumb { flex: none; width: 122px; padding: 3px; border: 0; background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; content-visibility: auto; contain-intrinsic-size: 122px 88px; }
+.thumb svg { border-radius: 2px; }
+.thumb span { display: block; padding-top: 2px; }
+.thumb:hover svg { box-shadow: 0 0 0 1px var(--muted); }
+.thumb[aria-current="true"] { color: var(--milk); }
+.thumb[aria-current="true"] svg { box-shadow: 0 0 0 2px var(--sand); }
+
+/* --- оформление --- */
+.design { grid-area: design; display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 48px; border-left: 1px solid var(--line); background: var(--panel); }
+.design section { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.design .segmented label { padding: 0 6px; }
+.design .switch { min-height: 26px; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.preset { padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; text-align: left; }
+.preset svg { margin-bottom: 5px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); }
+.preset:hover, .preset[aria-pressed="true"] { color: var(--milk); }
+.preset:hover svg { box-shadow: 0 0 0 1px var(--muted); }
+.preset[aria-pressed="true"] svg { box-shadow: 0 0 0 2px var(--sand); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.export { display: flex; align-items: flex-start; gap: 20px; }
+.export + .export { padding-top: 18px; border-top: 1px solid var(--line); }
+.export h3 { padding-bottom: 2px; font-size: 16px; }
+.export .note { padding-top: 8px; color: var(--sand); }
+.versions { display: grid; gap: 2px; }
+.versions li { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.versions .grow { display: grid; gap: 2px; }
+.sides { gap: 8px; }
+.sides li { padding: 12px 14px; border-radius: 8px; background: var(--raised); }
+
+/* Узкое окно: текст слева, справа слайд, а под ним оформление. */
+@media (max-width: 1180px) {
+  .editor { grid-template: 56px minmax(0, 1.25fr) minmax(0, 1fr) / clamp(300px, 38vw, 400px) minmax(0, 1fr); grid-template-areas: "top top" "text stage" "text design"; }
+  .design { border-top: 1px solid var(--line); border-left: 0; }
+  .stage .strip { display: none; }
+  .stage .under { padding-bottom: 10px; }
+}
+@media (max-width: 1180px) and (min-width: 761px) {
+  .design { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-content: start; gap: 14px 24px; }
+  .design > .segmented, .design > p { grid-column: 1 / -1; }
+  .design > .segmented { justify-self: start; }
+  .design > section:first-of-type { border-top: 0; }
+}
+/* Телефон: три вкладки. В «Стиле» слайд остаётся сверху, чтобы видеть каждую перемену. */
+@media (max-width: 760px) {
+  .editor { grid-template: 52px minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "top" "main" "tabs"; }
+  .editor > .top { padding: 0 6px; gap: 0; }
+  .editor > .tabs { grid-area: tabs; display: block; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+  .deck-title { flex: 1; width: auto; font-size: 16px; }
+  .save span, .get span, .split-button span { display: none; }
+  .editor > .top > :is(.grow, .icon-button:nth-of-type(4)) { display: none; }
+  .get.button { padding: 0 10px; border-color: transparent; background: none; }
+  .text-panel, .stage, .design { grid-area: main; border: 0; }
+  .editor[data-tab="text"] :is(.stage, .design), .editor[data-tab="view"] :is(.text-panel, .design), .editor[data-tab="style"] .text-panel { display: none; }
+  .editor[data-tab="style"] { grid-template: 52px 27dvh minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "top" "stage" "main" "tabs"; }
+  .editor[data-tab="style"] .stage { grid-area: stage; grid-template-rows: minmax(0, 1fr); }
+  .editor[data-tab="style"] .stage > :not(.hall) { display: none; }
+  .editor[data-tab="style"] .hall { margin: 10px 14px; }
+  .hall { margin: 12px 14px; }
+  .under, .distance { padding-inline: 14px; }
+  .remarks { margin-left: 0; }
+  .stage .strip { display: flex; padding-inline: 14px; }
+  .grow-text::after, .grow-text textarea { font-size: 16px; }
+  .part > header .icon-button { width: 38px; height: 38px; }
+  .export { flex-direction: column; gap: 10px; }
+}

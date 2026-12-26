@@ -1,0 +1,203 @@
+import { AudioLines, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Power, Smartphone, Trash2 } from "lucide-react";
+import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
+import { coverScene } from "../core/cover";
+import { projectFromSlides } from "../core/fromSlides";
+import { freeTitle } from "../core/names";
+import { newProject, readProject } from "../core/project";
+import type { Project } from "../core/types";
+import { api, download, errorText, type ProjectCard, type Status } from "../state/api";
+import { payload, settled } from "../state/editor";
+import { measure, useFonts } from "../state/fonts";
+import { bringSong } from "../state/incoming";
+import { go } from "../state/router";
+import { toast } from "../state/toasts";
+import { Button, Dialog, Menu } from "./bits";
+import { AUDIO_ACCEPT, DECK_ACCEPT, kindOf } from "./files";
+import "./home.css";
+import { PhoneDialog } from "./Phone";
+import { SlideView } from "./SlideView";
+import { slides, songs, when } from "./words";
+
+function sunday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  return `Прославление ${d.toLocaleDateString("ru", { day: "numeric", month: "long" })}`;
+}
+
+export async function createProject(p: Project): Promise<string> {
+  return readProject(await api.create(payload(p))).id;
+}
+
+/** PPTX или .skala — в новую презентацию. */
+export async function importDeck(file: File): Promise<Project> {
+  const got = await api.bring(file);
+  if (got.kind === "project") return readProject(got.project);
+  if (got.project && !got.edited) return readProject(got.project);
+  const p = projectFromSlides(got.title || file.name.replace(/\.[^.]+$/, ""), got.slides);
+  if (got.project) {
+    // Файл наш, но текст в нём меняли в PowerPoint: слова берём со слайдов, вид — из проекта.
+    const own = readProject(got.project);
+    Object.assign(p, { style: own.style, transition: own.transition, title: own.title });
+    toast("Файл меняли в PowerPoint: текст взят со слайдов, оформление прежнее.");
+  }
+  return p;
+}
+
+function StatusLine({ status }: { status: Status | null }) {
+  const asr = status?.asr;
+  if (!status || asr === null) return <span className="muted small">Проверяю распознавание…</span>;
+  if (!asr?.ready) return <span className="small warn">Распознавание не установлено. Запустите файл «install» в папке программы</span>;
+  return <span className="muted small">Распознавание работает на {asr.device === "cuda" ? "видеокарте" : "процессоре"}{!status.remote && ", без интернета"}</span>;
+}
+
+function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
+  const [renaming, setRenaming] = useState(false);
+  const title = card.title || "Без названия";
+  const act = (work: () => Promise<unknown>) => () => void work().then(onChange, (e) => toast(errorText(e), { tone: "error" }));
+  const rename = async (name: string) => {
+    setRenaming(false);
+    if (!name.trim() || name === card.title) return;
+    const p = readProject(await api.project(card.id));
+    await api.save(p.id, payload({ ...p, title: name.trim() }), p.rev);
+  };
+  const remove = async () => {
+    await api.remove(card.id);
+    toast(`«${title}» удалена`, { action: { label: "Вернуть", run: act(() => api.restore(card.id)) } });
+  };
+  return (
+    <li className="card">
+      <a href={`/p/${card.id}`} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(`/p/${card.id}`); }} aria-label={`Открыть «${title}»`}>
+        <SlideView scene={coverScene(card.cover, measure)} />
+      </a>
+      <div className="about">
+        <div className="grow">
+          {renaming ? (
+            <input className="input" autoFocus defaultValue={card.title} aria-label="Название" onFocus={(e) => e.target.select()} onBlur={(e) => act(() => rename(e.target.value))()} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setRenaming(false); }} />
+          ) : (
+            <h2>{title}</h2>
+          )}
+          <p className="muted small">{[card.songs.length ? songs(card.songs.length) : "Пока без песен", card.slideCount && card.songs.length ? slides(card.slideCount) : "", when(card.updatedAt)].filter(Boolean).join(", ")}</p>
+        </div>
+        <Menu
+          label={`Действия с «${title}»`}
+          items={[
+            { label: "Переименовать", icon: <Pencil size={16} />, run: () => setRenaming(true) },
+            { label: "Сделать копию", icon: <Copy size={16} />, run: act(() => api.duplicate(card.id)) },
+            { label: "Скачать файл проекта", icon: <Download size={16} />, run: act(() => download(`/api/projects/${card.id}/file`)) },
+            { label: "Удалить", icon: <Trash2 size={16} />, danger: true, apart: true, run: act(remove) },
+          ]}
+        >
+          <MoreHorizontal size={18} />
+        </Menu>
+      </div>
+    </li>
+  );
+}
+
+export function Home() {
+  const [cards, setCards] = useState<ProjectCard[] | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState("");
+  const [over, setOver] = useState(false);
+  const [leaving, setLeaving] = useState<"" | "ask" | "done">("");
+  const [phone, setPhone] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  useFonts(["Arial", "Montserrat", ...(cards ?? []).map((c) => c.cover?.style?.font ?? "Arial")]);
+
+  const load = useCallback(() => {
+    settled().then(api.projects).then((x) => { setCards(x); setProblem(""); }, (e) => setProblem(errorText(e)));
+  }, []);
+  useEffect(() => {
+    document.title = "Скала";
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [load]);
+  useEffect(() => {
+    let timer = 0;
+    const ask = () => api.status().then((s) => { setStatus(s); if (s.asr === null) timer = window.setTimeout(ask, 700); }, () => { timer = window.setTimeout(ask, 4000); });
+    void ask();
+    return () => clearTimeout(timer);
+  }, []);
+
+  const start = async (file: File | null) => {
+    if (busy) return;
+    const kind = file ? kindOf(file) : null;
+    if (kind === "picture" || kind === "other") {
+      toast("Этот файл не подойдёт. Нужна запись песни (MP3, WAV, M4A…), презентация PPTX или файл проекта .skala.", { tone: "error" });
+      return;
+    }
+    setBusy(kind === "deck" ? "Читаю презентацию…" : "Создаю презентацию…");
+    try {
+      const p = file && kind === "deck" ? await importDeck(file) : newProject(sunday());
+      p.title = freeTitle(p.title, (cards ?? []).map((c) => c.title));
+      const id = await createProject(p);
+      if (kind !== "deck") bringSong(file);
+      go(`/p/${id}`);
+    } catch (e) {
+      toast(errorText(e), { tone: "error" });
+      setBusy("");
+    }
+  };
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) void start(file);
+  };
+
+  if (leaving === "done") {
+    return (
+      <main className="broken">
+        <h1>Программа закрыта</h1>
+        <p className="muted">Все презентации сохранены. Эту вкладку можно закрыть, а в следующий раз откройте файл «start».</p>
+      </main>
+    );
+  }
+  const empty = cards?.length === 0;
+  return (
+    <main className="home scroll" onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={drop}>
+      <header>
+        <img src="/resources/brand/wordmark-milk.svg" alt="Скала" />
+        <span className="grow" />
+        <StatusLine status={status} />
+        {!status?.remote && (
+          <Menu
+            label="Ещё"
+            items={[
+              { label: "Открыть на телефоне", icon: <Smartphone size={16} />, run: () => setPhone(true) },
+              { label: "Завершить работу", icon: <Power size={16} />, apart: true, run: () => setLeaving("ask") },
+              ...(status ? [{ label: `Версия ${status.version}`, apart: true, disabled: true, run: () => {} }] : []),
+            ]}
+          >
+            <MoreHorizontal size={18} />
+          </Menu>
+        )}
+      </header>
+      <div className="title">
+        <h1 className="grow">Презентации</h1>
+        <input ref={picker} type="file" hidden accept={`${DECK_ACCEPT},${AUDIO_ACCEPT}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void start(f); }} />
+        <Button onClick={() => picker.current!.click()} disabled={!!busy}><FileUp size={16} />Открыть файл</Button>
+        <Button kind="primary" onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
+      </div>
+      {problem && <p className="problem" role="alert">{problem} <Button kind="quiet" onClick={load}>Повторить</Button></p>}
+      {busy && <p className="muted" role="status">{busy}</p>}
+      {empty && !problem && (
+        <button type="button" className="start" onClick={() => picker.current!.click()}>
+          <AudioLines size={36} strokeWidth={1.5} />
+          <strong>Перетащите сюда запись песни</strong>
+          <span className="muted">Программа услышит слова, разложит их по куплетам и припевам, а вы проверите и получите слайды. Готовую презентацию PPTX тоже можно бросить сюда.</span>
+        </button>
+      )}
+      <ul className="cards">{cards?.map((c) => <Card key={c.id} card={c} onChange={load} />)}</ul>
+      {over && <div className="drop-here"><p>Отпустите файл: запись станет песней, а презентация откроется для правки</p></div>}
+      {phone && <PhoneDialog onClose={() => setPhone(false)} />}
+      {leaving === "ask" && (
+        <Dialog title="Завершить работу программы?" onClose={() => setLeaving("")} footer={<><Button onClick={() => setLeaving("")}>Остаться</Button><Button kind="primary" onClick={() => void fetch("/api/quit", { method: "POST" }).catch(() => {}).then(() => setLeaving("done"))}>Завершить</Button></>}>
+          <p className="muted">Презентации сохранены. Программа выгрузится из памяти до следующего запуска.</p>
+        </Dialog>
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,55 @@
+/* Показ: до зала доходит только слайд. Настройка «меньше движения» на компьютере не отменяет выбранный переход. */
+.surface { position: fixed; inset: 0; z-index: 40; background: #000; touch-action: none; user-select: none; }
+.surface.still { cursor: none; }
+.surface .over { display: grid; place-items: center; height: 100%; color: var(--muted); }
+.output { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.output .layer { position: absolute; inset: 0; }
+.output .slide-view { display: block; width: 100%; height: 100%; }
+.output .layer.fade:not(.before) { animation: appear var(--ms) ease-in-out both !important; }
+.output .layer.before.black { animation: appear calc(var(--ms) / 2) ease-in reverse both !important; }
+.output .layer.black:not(.before) { animation: appear calc(var(--ms) / 2) calc(var(--ms) / 2) ease-out both !important; }
+@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+.curtain { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.curtain.closed { opacity: 1; }
+.pult { position: absolute; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 14px; background: rgb(26 20 18 / 0.9); color: var(--milk); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pult .icon-button { width: 48px; height: 48px; color: var(--milk); }
+
+/* Уведомления программы зал видеть не должен. */
+body:has(.surface) .toasts { display: none; }
+.expand { position: absolute; inset: auto 0 max(6vh, env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 12px; color: var(--milk); text-align: center; pointer-events: none; }
+.expand .button { pointer-events: auto; }
+.expand p { padding: 6px 14px; border-radius: 8px; background: rgb(26 20 18 / 0.9); }
+.cover { position: fixed; inset: 0; z-index: 40; background: var(--hall); }
+
+/* Пульт: слева то, что в зале, справа песни для быстрых переходов. */
+.operator { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(240px, 34%); height: 100dvh; background: var(--hall); }
+.operator .screens { display: grid; grid-template-rows: auto minmax(0, 3fr) auto minmax(0, 2fr); gap: 8px; padding: 16px 20px; min-height: 0; }
+.operator .screens h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.operator .screens h2 .muted { font-weight: 400; }
+.operator .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
+.operator .fit { container-type: size; display: grid; justify-items: start; align-content: start; min-height: 0; }
+.operator .frame { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); border-radius: 3px; overflow: hidden; }
+.operator .frame.live { box-shadow: 0 0 0 3px var(--amber); }
+.operator .frame .veil { position: absolute; inset: 0; display: grid; place-items: center; background: #000; color: var(--muted); }
+.operator nav { border-left: 1px solid var(--line); background: var(--panel); padding: 12px 8px 24px; }
+.operator nav h3 { padding: 14px 10px 6px; font-size: 16px; }
+.operator nav button { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: baseline; gap: 2px 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.operator nav button:hover { background: var(--hover); }
+.operator nav button[aria-current="true"] { background: var(--amber); color: #1a1412; }
+.operator nav button[aria-current="true"] * { color: inherit; }
+.operator nav .no { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+.operator nav .line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.operator nav .name { grid-column: 2; color: var(--sand); font-size: 13px; }
+.operator footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); font-variant-numeric: tabular-nums; }
+.operator footer .next { min-width: 180px; }
+@media (max-width: 760px) {
+  .operator { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .operator .screens { grid-template-rows: auto auto; padding: 10px 12px; }
+  .operator .screens .later { display: none; }
+  .operator .fit { container-type: inline-size; }
+  .operator .frame { width: 100%; }
+  .operator nav { border: 0; }
+  .operator footer { padding: 10px 12px max(10px, env(safe-area-inset-bottom)); }
+  .operator footer .button { min-height: 52px; flex: 1; }
+  .operator footer .next { flex: 3; }
+}

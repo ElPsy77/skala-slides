@@ -1,0 +1,88 @@
+/* Новая песня: выбор источника, ожидание, проверка текста. */
+.song-screen { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: 56px minmax(0, 1fr); background: var(--night); }
+.song-screen .top { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.choose { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: start; gap: 28px 48px; width: 100%; max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
+.choose section { display: grid; align-content: start; gap: 14px; }
+.choose h3 { font-size: 16px; }
+.notice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-radius: 8px; background: var(--raised); }
+.notice.bad { box-shadow: 0 0 0 1px var(--alarm); }
+.notice .grow { min-width: 220px; }
+.zone { display: grid; justify-items: start; gap: 8px; padding: 28px; border: 1.5px dashed #6b4c39; border-radius: 12px; background: var(--panel); text-align: left; color: var(--sand); }
+.zone strong { font-size: 18px; font-weight: 600; color: var(--milk); }
+.zone:hover:not(:disabled), .zone.over { border-color: var(--sand); background: var(--raised); }
+.zone:disabled { opacity: 0.5; }
+.by-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.options { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px 24px; }
+.paste { width: 100%; min-height: 330px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-size: 16px; line-height: 1.6; resize: vertical; }
+.choose section > .button { justify-self: start; }
+.work { display: grid; align-content: center; justify-items: start; gap: 12px; width: min(460px, 100% - 48px); margin: 0 auto; color: var(--sand); }
+.work h2 { color: var(--milk); }
+.work .progress { width: 100%; margin: 8px 0; }
+
+.review { display: grid; grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr); grid-row: 1 / -1; min-height: 0; }
+.player { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.player .play { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
+.player .time { min-width: 86px; text-align: right; font-variant-numeric: tabular-nums; }
+.wave { position: relative; flex: 1; height: 68px; min-width: 0; padding-top: 18px; cursor: pointer; touch-action: none; }
+.wave svg { position: absolute; inset: 18px 0 0; width: 100%; height: 50px; fill: none; stroke: #6d5343; stroke-width: 0.6; }
+.wave svg.heard { stroke: var(--milk); }
+.wave .band { position: absolute; top: 0; bottom: 0; padding: 0 5px; overflow: hidden; border-radius: 4px; background: #2a1f1a; color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.wave .band.chorus { background: #46301f; color: var(--sand); }
+.wave i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--amber); }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; grid-row: 3; }
+.sheets { padding: 18px clamp(12px, 4vw, 56px) 80px; }
+.sheets > * { max-width: 780px; margin-inline: auto; }
+.sheets > .button { display: flex; }
+.sheet { margin-bottom: 14px; padding: 2px 8px 8px; border-radius: 10px; background: var(--panel); }
+.sheet.chorus { background: #2e211a; }
+.sheet > header { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.sheet > header .part-name { font-size: 14px; }
+.sheet.chorus .part-name, .sheet.chorus strong { color: var(--sand); }
+.sheet.again { padding-bottom: 2px; }
+.sheet.again strong { padding-left: 6px; color: var(--muted); font-weight: 600; }
+.sheet.singing { box-shadow: 0 0 0 1px var(--sand); }
+/* Под прозрачным полем ввода лежит тот же текст построчно: он держит высоту, отметки и время. */
+.lines { position: relative; font-size: 17px; line-height: 1.65; }
+.lines .line { position: relative; padding: 0 10px; border-radius: 4px; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
+.lines.timed .line { padding-left: 62px; }
+.lines .line.singing { background: #5a3620; }
+.lines mark { border-radius: 3px; background: none; color: transparent; box-shadow: 0 2px 0 var(--amber); }
+.lines .at { position: absolute; z-index: 1; top: 0; left: 0; width: 54px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 13px; line-height: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.lines .at:hover { background: var(--hover); color: var(--milk); }
+.lines textarea { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 10px; border: 0; background: none; font: inherit; color: var(--milk); overflow: hidden; resize: none; overflow-wrap: break-word; }
+.lines.timed textarea { left: 62px; width: calc(100% - 62px); padding-left: 0; }
+.lines:focus-within { border-radius: 6px; box-shadow: 0 0 0 1px var(--sand); }
+.lines textarea:focus { outline: none; }
+.tip { padding: 10px 4px; }
+.checks { display: grid; align-content: start; gap: 26px; padding: 20px; border-left: 1px solid var(--line); background: var(--panel); }
+.checks section { display: grid; gap: 10px; }
+.doubts { display: grid; gap: 1px; margin: 0 -8px; }
+.doubts li { display: flex; align-items: center; }
+.doubts li > button.grow { display: flex; align-items: baseline; gap: 10px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font-size: 16px; text-align: left; }
+.doubts li > button.grow:hover { background: var(--hover); }
+.doubts .at { min-width: 32px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .choose { grid-template-columns: minmax(0, 1fr); padding: 20px 16px 48px; }
+  .paste { min-height: 220px; }
+  /* Сначала слова, которые стоит проверить, потом текст, потом замены. */
+  .desk { display: flex; flex-direction: column; overflow: auto; }
+  .desk > .scroll { flex: none; overflow: visible; }
+  .checks { display: contents; }
+  .checks section { padding: 16px 20px; background: var(--panel); }
+  .checks section:first-child:not(:only-child) { order: -1; border-bottom: 1px solid var(--line); }
+  .checks .doubts { max-height: 176px; overflow: auto; }
+}
+@media (max-width: 760px) {
+  .by-link, .options { grid-template-columns: minmax(0, 1fr); }
+  .player { flex-wrap: wrap; padding: 8px 12px; }
+  .player .wave { order: 5; flex: 1 0 100%; }
+  .player .time { flex: 1; text-align: left; }
+  .review .top .grow, .review .again-button span { display: none; }
+  .review .top .deck-title { flex: 1; min-width: 0; }
+  .review .top .button { padding: 0 12px; }
+  .sheets { padding: 12px 10px 60px; }
+  .lines.timed .line { padding-left: 50px; }
+  .lines.timed textarea { left: 50px; width: calc(100% - 50px); }
+  .lines .at { width: 46px; }
+}
