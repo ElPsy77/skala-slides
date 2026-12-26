@@ -18,6 +18,8 @@ ManifestDPIAware true
 !define PAGE "https://github.com/ElPsy77/skala-slides"
 
 Name "Скала"
+Caption "Установка «Скалы»"
+UninstallCaption "Удаление «Скалы»"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Skala"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -34,6 +36,7 @@ Var Models      ; галочки при удалении
 Var Settings
 Var Copies
 Var Known       ; что уже есть на компьютере
+Var Next        ; что будет при первом запуске
 
 !define MUI_ICON "..\icons\icon.ico"
 !define MUI_UNICON "..\icons\icon.ico"
@@ -45,12 +48,14 @@ Var Known       ; что уже есть на компьютере
 !define MUI_WELCOMEPAGE_TEXT "Программа слушает запись песни и делает слайды с текстом для проектора.$\r$\n$\r$\nУстановка займёт около минуты. Права администратора не нужны.$\r$\n$\r$\n$Known"
 !insertmacro MUI_PAGE_WELCOME
 
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Папку можно не менять. Здесь будет лежать сама программа, около 500 МБ. Презентации и записи лежат отдельно: $Data"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Папку можно не менять. Здесь будет лежать сама программа, около 200 МБ. Презентации и записи лежат отдельно: $Data"
+!define MUI_PAGE_HEADER_TEXT "Папка программы"
+!define MUI_PAGE_HEADER_SUBTEXT "Куда установить «Скалу»."
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_FINISHPAGE_TITLE "«Скала» установлена"
-!define MUI_FINISHPAGE_TEXT "Дальше открывайте её ярлыком на рабочем столе или из меню «Пуск».$\r$\n$\r$\nПри первом запуске программа предложит скачать модель, которая слушает песни. Это нужно один раз."
+!define MUI_FINISHPAGE_TEXT "Дальше открывайте её ярлыком на рабочем столе или из меню «Пуск».$\r$\n$\r$\n$Next"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Skala.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Открыть «Скалу»"
 !define MUI_FINISHPAGE_SHOWREADME ""
@@ -108,8 +113,10 @@ Function .onInit
     go:
   ${EndIf}
   StrCpy $Known "Презентации и записи будут лежать в папке$\r$\n$Data"
+  StrCpy $Next "При первом запуске программа предложит скачать модель, которая слушает песни. Это нужно один раз."
   ${If} ${FileExists} "$Data\models\gigaam-multilingual-v2\multilingual_v2_rnnt_encoder.int8.onnx"
     StrCpy $Known "«Скала» на этом компьютере уже была: презентации и модель распознавания на месте, скачивать их снова не придётся."
+    StrCpy $Next "Презентации и модель, которая слушает песни, уже на месте: можно сразу добавлять песню."
   ${EndIf}
 FunctionEnd
 
@@ -173,13 +180,13 @@ Function un.Ask
   Pop $0
   ${NSD_CreateLabel} 0 42u 100% 10u "Удалить вместе с программой ещё и:"
   Pop $0
-  ${NSD_CreateCheckbox} 8u 56u 95% 12u "модели, которые слушают песни (потом их придётся скачивать снова, около 1 ГБ)"
+  ${NSD_CreateCheckbox} 8u 56u 95% 12u "модель распознавания, около 1 ГБ: потом её придётся скачивать снова"
   Pop $Models
   ${NSD_CreateCheckbox} 8u 71u 95% 12u "настройки программы"
   Pop $Settings
   ${NSD_CreateCheckbox} 8u 86u 95% 12u "резервные копии: прежние версии презентаций"
   Pop $Copies
-  ${NSD_CreateLabel} 0 106u 100% 20u "Если вы открываете «Скалу» ещё и в браузере файлом start, модели нужны и там."
+  ${NSD_CreateLabel} 0 106u 100% 20u "Если вы открываете «Скалу» ещё и в браузере файлом start, модель нужна и там."
   Pop $0
   GetDlgItem $0 $HWNDPARENT 1
   SendMessage $0 ${WM_SETTEXT} 0 "STR:Удалить"

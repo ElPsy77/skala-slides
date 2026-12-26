@@ -35,7 +35,7 @@ const KINDS = { stable: "Проверенная", beta: "Пробная" };
 
 /** Описание версии: строки со знаком «-» становятся списком. */
 export function Notes({ text }: { text: string }) {
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = text.replaceAll("`", "").split("\n").map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return <p className="muted">Описания нет.</p>;
   return <div className="notes">{lines.map((l, i) => (/^[-*•] /.test(l) ? <p key={i} className="item">{l.slice(2)}</p> : <p key={i}>{l.replace(/^#+ /, "")}</p>))}</div>;
 }
