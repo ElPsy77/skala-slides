@@ -32,7 +32,10 @@ VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1049 "LegalCopyright" "MIT, ${PAGE}"
 
 Var Data        ; папка с презентациями
-Var Models      ; галочки при удалении
+Var ModelsBox   ; галочки при удалении
+Var SettingsBox
+Var CopiesBox
+Var Models      ; и что в них отмечено
 Var Settings
 Var Copies
 Var Known       ; что уже есть на компьютере
@@ -181,11 +184,11 @@ Function un.Ask
   ${NSD_CreateLabel} 0 42u 100% 10u "Удалить вместе с программой ещё и:"
   Pop $0
   ${NSD_CreateCheckbox} 8u 56u 95% 12u "модель распознавания, около 1 ГБ: потом её придётся скачивать снова"
-  Pop $Models
+  Pop $ModelsBox
   ${NSD_CreateCheckbox} 8u 71u 95% 12u "настройки программы"
-  Pop $Settings
+  Pop $SettingsBox
   ${NSD_CreateCheckbox} 8u 86u 95% 12u "резервные копии: прежние версии презентаций"
-  Pop $Copies
+  Pop $CopiesBox
   ${NSD_CreateLabel} 0 106u 100% 20u "Если вы открываете «Скалу» ещё и в браузере файлом start, модель нужна и там."
   Pop $0
   GetDlgItem $0 $HWNDPARENT 1
@@ -194,9 +197,10 @@ Function un.Ask
 FunctionEnd
 
 Function un.Answered
-  ${NSD_GetState} $Models $Models
-  ${NSD_GetState} $Settings $Settings
-  ${NSD_GetState} $Copies $Copies
+  ; Сами галочки не затираем: после «Нет» человек вернётся к ним и ответит ещё раз.
+  ${NSD_GetState} $ModelsBox $Models
+  ${NSD_GetState} $SettingsBox $Settings
+  ${NSD_GetState} $CopiesBox $Copies
   ${If} $Copies == ${BST_CHECKED}
     MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Прежние версии презентаций уйдут в корзину Windows. Сами презентации останутся. Убрать копии?" IDYES yes
     Abort
