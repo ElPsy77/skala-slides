@@ -42,8 +42,9 @@ def server() -> None:
     if not silent.is_file():
         sys.exit("Нет пустышки вместо x264 и x265. Сначала шаг window, и не одновременно с этим.")
     # Чистый PATH: иначе PyInstaller берёт библиотеки Visual C++ из первой попавшейся программы, например из Java.
+    # Папка Python последняя: рядом с ним лежит своя vcruntime140, старее той, что нужна ONNX Runtime.
     windows = os.environ["SystemRoot"]
-    clean = os.pathsep.join([str(Path(sys.executable).parent), str(Path(windows, "System32")), windows])
+    clean = os.pathsep.join([str(Path(windows, "System32")), windows, str(Path(sys.executable).parent)])
     run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean, SKALA_SILENT=str(silent))
 
 
