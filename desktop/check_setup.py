@@ -1,22 +1,57 @@
-"""Проверяет установщик: ставит без вопросов, открывает программу, ставит поверх, удаляет. Данные человека обязаны остаться.
+"""Проверяет установщик: ставит без вопросов, открывает программу, ставит поверх, удаляет тихо и через окно с галочками.
 
     python desktop/check_setup.py <Skala-Setup-x64.exe> [запись песни] [язык]
 
 Устанавливает по-настоящему: ярлык в меню «Пуск» и строка в «Установленных приложениях». Поэтому там, где «Скала»
-уже установлена, работать отказывается."""
+уже установлена, работать отказывается. Папка данных у проверки своя, временная: настоящую SkalaSlides она не видит.
+Чем бы проверка ни кончилась, программу, временную папку и свои следы в корзине она убирает."""
 
 from __future__ import annotations
 
+import ctypes
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import winreg
+from collections.abc import Callable
+from ctypes import wintypes
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SkalaSlides"
 MENU = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Скала.lnk"
+
+# Что бывает в папке данных. Галочки при удалении касаются только последних трёх строк.
+KEPT = {"projects", "audio", "assets", "trash", "logs"}
+MODEL = {"models", "gpu"}
+SETTINGS = {"desktop.json", "webview", "updates"}
+COPIES = {"backups", "update-copies"}
+
+TITLE = "Удаление «Скалы»"
+PAGE, COPIES_TOO = "настройки программы", "Убрать копии?"  # по этим словам узнаём страницу с галочками и вопрос после неё
+OK, YES, NO = 1, 6, 7
+WM_COMMAND, BM_SETCHECK = 0x111, 0xF1
+user32 = ctypes.WinDLL("user32")
+user32.EnumChildWindows.argtypes = (wintypes.HWND, ctypes.c_void_p, wintypes.LPARAM)
+user32.SendMessageW.argtypes = user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+
+def step(text: str) -> None:
+    print(f"  ок: {text}", flush=True)
+
+
+def wait(what: str, look: Callable[[], object], seconds: float = 60) -> None:
+    end = time.monotonic() + seconds
+    while not look():
+        assert time.monotonic() < end, f"не дождался: {what}"
+        time.sleep(0.2)
+
+
+def run(*command: str) -> None:
+    subprocess.run(command, check=True, timeout=600)
 
 
 def shown() -> dict[str, str]:
@@ -28,39 +63,148 @@ def shown() -> dict[str, str]:
         return {}
 
 
-def run(*command: str) -> None:
-    subprocess.run(command, check=True, timeout=600)
+# --- окно удаления -------------------------------------------------------------------
+def windows(parent: int | None = None) -> list[tuple[int, str]]:
+    """Видимые окна или части одного окна: описатель и надпись."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(h: int, _: int) -> bool:
+        text = ctypes.create_unicode_buffer(500)
+        user32.GetWindowTextW(wintypes.HWND(h), text, 500)
+        if user32.IsWindowVisible(wintypes.HWND(h)):
+            found.append((h, text.value))
+        return True
+
+    user32.EnumChildWindows(parent, each, 0)
+    return found
+
+
+def dialogs() -> list[int]:
+    return [h for h, title in windows() if title.startswith(TITLE)]
+
+
+def answer(words: str, button: int, *ticks: str) -> None:
+    """Ждёт окно с этими словами, ставит галочки и нажимает кнопку."""
+    found: list[int] = []
+    wait(f"окно «{words}»", lambda: found.extend(h for h in dialogs() if any(words in text for _, text in windows(h))) or found, 20)
+    time.sleep(0.3)
+    for tick in ticks:
+        user32.SendMessageW(next(h for h, text in windows(found[0]) if tick in text), BM_SETCHECK, 1, 0)
+    user32.PostMessageW(found[0], WM_COMMAND, button, 0)
+    if words != PAGE:  # страница с галочками видна и под вопросом: дальше идём, когда он закрылся
+        wait(f"окно «{words}» закрылось", lambda: not user32.IsWindow(wintypes.HWND(found[0])), 10)
+
+
+# --- корзина ----------------------------------------------------------------------------
+def in_bin(folder: Path) -> list[tuple[Path, Path]]:
+    """Папка в корзине: запись $I… с прежним путём и само содержимое $R… рядом с ней."""
+    was = "\\".join(folder.parts[-2:])
+    notes = [note for note in Path(folder.drive + "\\$Recycle.Bin").glob("*/$I*") if note.read_bytes()[28:].decode("utf-16-le", "ignore").rstrip("\0").endswith(was)]
+    return [(note, note.with_name("$R" + note.name[2:])) for note in notes]
+
+
+# --- проверка -----------------------------------------------------------------------------
+def fill(home: Path) -> None:
+    for name in KEPT | MODEL | SETTINGS | COPIES:
+        if name.endswith(".json"):
+            (home / name).write_text("{}", encoding="utf-8")
+        else:
+            (home / name).mkdir(exist_ok=True)
+            (home / name / "файл.txt").write_text(name, encoding="utf-8")
+
+
+def gone(root: Path) -> bool:
+    return not root.exists() and not shown() and not MENU.exists()
+
+
+def left(home: Path) -> set[str]:
+    """Что осталось в папке данных, и осталось ли целым."""
+    names = {f.name for f in home.iterdir()}
+    assert all(f.is_file() or (f / "файл.txt").read_text(encoding="utf-8") == f.name for f in home.iterdir()), "папка опустела"
+    return names
+
+
+def by_window(setup: Path, root: Path, *answers: tuple) -> None:
+    """Ставит программу и удаляет её так, как это делает человек: через окно."""
+    run(str(setup), "/S")
+    subprocess.Popen([root / "uninstall.exe"])
+    for one in answers:
+        answer(*one)
+    wait("программа удалена", lambda: gone(root))
+    # Последняя страница ждёт «Закрыть». Окно удаления живёт отдельным процессом: он держит временную папку.
+    wait("окно удаления закрылось", lambda: [user32.PostMessageW(h, WM_COMMAND, OK, 0) for h in dialogs()] == [], 20)
 
 
 def main(setup: Path, song: list[str]) -> None:
     if shown():
         sys.exit(f"«Скала» здесь уже установлена: {shown()['InstallLocation']}. Проверка её удалила бы.")
-    data = Path.home() / "SkalaSlides"
-    keep = data / "projects" / "проверка-установщика.txt"
-    keep.parent.mkdir(parents=True, exist_ok=True)
-    keep.write_text("это презентация человека", encoding="utf-8")
+    home = Path(tempfile.mkdtemp(prefix="скала данные "))
+    os.environ["SKALA_HOME"] = str(home)  # видят и установщик, и удаление
+    everything = KEPT | MODEL | SETTINGS | COPIES
     try:
+        fill(home)
         started = time.time()
         run(str(setup), "/S")
         about = shown()
         root = Path(about["InstallLocation"])
         assert about["DisplayName"] == "Скала" and MENU.exists()
-        print(f"  ок: установлена версия {about['DisplayVersion']} за {time.time() - started:.0f} с в {root}")
+        step(f"установлена версия {about['DisplayVersion']} за {time.time() - started:.0f} с в {root}")
         run("node", str(HERE / "check.mjs"), str(root), *song)
         run(str(setup), "/S")
         assert len(list((root / "versions").iterdir())) == 1
-        print("  ок: повторная установка поверх")
+        step("повторная установка поверх")
         # Удаление копирует себя во временную папку и сразу возвращается, поэтому ждём результата.
         run(str(root / "uninstall.exe"), "/S")
-        for _ in range(120):
-            if not root.exists() and not shown() and not MENU.exists():
-                break
-            time.sleep(0.5)
-        assert not root.exists() and not shown() and not MENU.exists(), f"после удаления осталось: {[*root.rglob('*')][:5]}"
-        assert keep.read_text(encoding="utf-8") == "это презентация человека"
-        print("  ок: удалена без следа, презентации на месте")
+        wait("программа удалена", lambda: gone(root))
+        assert left(home) == everything
+        step("удалена тихо и без следа, все данные на месте")
+
+        by_window(setup, root, (PAGE, OK))
+        assert left(home) == everything
+        step("удалена через окно без галочек, все данные на месте")
+
+        by_window(setup, root, (PAGE, OK, "модель распознавания", "настройки программы"))
+        assert left(home) == KEPT | COPIES
+        step("с галочками «модель» и «настройки» ушли только они")
+
+        fill(home)
+        # «Нет» возвращает к галочкам, и они остаются такими, какими их поставили.
+        by_window(setup, root, (PAGE, OK, "резервные копии"), (COPIES_TOO, NO), (PAGE, OK), (COPIES_TOO, YES))
+        assert left(home) == everything - COPIES
+        for name in COPIES:
+            found = in_bin(home / name)
+            assert len(found) == 1 and (found[0][1] / "файл.txt").read_text(encoding="utf-8") == name, f"{name} нет в корзине"
+        step("с галочкой «резервные копии» они лежат в корзине целыми, остальное на месте")
+
+        # У папки, открытой по сети, корзины нет: копии обязаны остаться, а человек узнать об этом.
+        network = Path(rf"\\127.0.0.1\{home.drive[0]}$", *home.parts[1:])
+        if network.exists():
+            fill(home)
+            os.environ["SKALA_HOME"] = str(network)
+            by_window(setup, root, (PAGE, OK, "резервные копии"), (COPIES_TOO, YES), ("остались на месте", OK))
+            assert left(home) == everything
+            step("корзина не приняла копии: они остались на месте, и об этом сказано")
+        else:
+            print("  пропущено: отказ корзины. Свой диск по сети виден только администратору.")
     finally:
-        keep.unlink(missing_ok=True)
+        sweep(home)
+
+
+def sweep(home: Path) -> None:
+    """Убирает всё, что поставила проверка, даже если она упала посередине."""
+    root = shown().get("InstallLocation")
+    places = ", ".join(f"'{p}\\*'" for p in (root, Path(tempfile.gettempdir()).resolve() / "~nsu*") if p)
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"foreach ($p in {places}) {{ Get-Process | Where-Object {{ $_.Path -like $p }} | Stop-Process -Force }}"], check=False)
+    if root:
+        # _?= заставляет удаление дождаться конца. Кавычек вокруг него NSIS не понимает, поэтому строка, а не список.
+        subprocess.run(f'"{root}\\uninstall.exe" /S _?={root}', check=False, timeout=120)
+        shutil.rmtree(root, ignore_errors=True)
+    for name in COPIES:
+        for note, thing in in_bin(home / name):
+            shutil.rmtree(thing, ignore_errors=True)
+            note.unlink(missing_ok=True)
+    shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

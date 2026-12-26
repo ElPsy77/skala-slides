@@ -41,7 +41,8 @@ def pack() -> None:
 def install() -> None:
     old = ROOT / "uninstall.exe"
     if old.exists():
-        subprocess.run([old, "/S", f"_?={ROOT}"], check=True)  # _?= заставляет удаление дождаться конца
+        # _?= заставляет удаление дождаться конца. Кавычек вокруг него NSIS не понимает, поэтому строка, а не список.
+        subprocess.run(f'"{old}" /S _?={ROOT}', check=True)
     shutil.rmtree(ROOT, ignore_errors=True)
     subprocess.run(f'"{build.OUT / "Skala-Setup-x64.exe"}" /S /D={ROOT}', check=True)
     print("установлено в", ROOT)
