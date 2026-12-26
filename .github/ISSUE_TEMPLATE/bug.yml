@@ -32,13 +32,13 @@ body:
   - type: input
     id: system
     attributes:
-      label: Система и браузер
-      placeholder: Windows 11, Chrome
+      label: Система, программа или браузер
+      placeholder: Windows 11, программа с ярлыка (или Chrome)
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: Последние строки журнала
-      description: Файл skala.log (или install.log, если дело в установке) из папки SkalaSlides\logs. В журнале могут быть имена папок, проверьте их перед отправкой.
+      description: Файлы window.log и skala.log (или install.log, если дело в install.bat) из папки SkalaSlides\logs. В журнале могут быть имена папок, проверьте их перед отправкой.
       render: text

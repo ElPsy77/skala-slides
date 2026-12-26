@@ -42,8 +42,8 @@ def python() -> str:
 
 
 def rust() -> str:
-    command = ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc", "--manifest-path", str(DESKTOP / "Cargo.toml")]
-    data = json.loads(subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout)
+    command = ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"]
+    data = json.loads(subprocess.run(command, check=True, capture_output=True, encoding="utf-8", cwd=DESKTOP).stdout)
     nodes = {n["id"]: [d["pkg"] for d in n["deps"] if any(k["kind"] is None for k in d["dep_kinds"])] for n in data["resolve"]["nodes"]}
     known = {p["id"]: p for p in data["packages"]}
     queue, seen = [p["id"] for p in data["packages"] if p["name"] in ("skala-app", "skala-launcher", "skala-silent")], set()

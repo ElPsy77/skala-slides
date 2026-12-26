@@ -34,7 +34,7 @@ ARCHIVE = OUT / f"Skala-{VERSION}-x64.zip"
 
 def run(*command, **env) -> None:
     print(">", *command, flush=True)
-    subprocess.run([str(c) for c in command], check=True, env={**os.environ, **env})
+    subprocess.run([str(c) for c in command], check=True, cwd=DESKTOP, env={**os.environ, **env})  # из desktop: там rust-toolchain.toml
 
 
 def server() -> None:
@@ -45,7 +45,7 @@ def server() -> None:
 
 
 def window() -> None:
-    run("cargo", "build", "--release", "--locked", "--manifest-path", DESKTOP / "Cargo.toml", SKALA_VERSION=VERSION)
+    run("cargo", "build", "--release", "--locked", "-p", "skala-app", "-p", "skala-launcher", "-p", "skala-silent", SKALA_VERSION=VERSION)
 
 
 def _target() -> Path:

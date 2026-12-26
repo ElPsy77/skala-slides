@@ -42,6 +42,12 @@ bash scripts/dev/web.sh test; bash scripts/dev/web.sh check; bash scripts/dev/we
 bash scripts/dev/web.sh build; bash scripts/dev/web.sh e2e
 ```
 
-8. Откройте Pull Request. Те же проверки GitHub запустит сам.
+8. Меняли окно для Windows (папка `desktop`): нужен [Rust](https://rustup.rs), нужную версию он возьмёт сам. Как собрать и проверить целиком, написано в [docs/desktop.md](docs/desktop.md).
+
+```powershell
+cd desktop; cargo test --workspace; cargo clippy --workspace --all-targets -- -D warnings; cargo fmt --all --check
+```
+
+9. Откройте Pull Request. Те же проверки GitHub запустит сам.
 
 Присылая правку, вы соглашаетесь, что она выходит под [лицензией проекта](LICENSE).

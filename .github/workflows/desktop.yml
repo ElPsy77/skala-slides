@@ -1,0 +1,219 @@
+name: Программа для Windows
+
+# Что делает:
+#   ветка main, все проверки прошли   собирает и выпускает пробную версию (Beta)
+#   Run workflow, канал stable        выпускает обычную версию (Stable) из main
+#   ветка desktop, Run workflow       собирает и проверяет, ничего не выпуская
+#
+# Выпуск включает владелец: создаёт ключ подписи и переменную SKALA_RELEASES=on, см. docs/desktop.md.
+# Без них сборка идёт до конца, а готовый установщик лежит на странице запуска, внизу.
+on:
+  workflow_run:
+    workflows: [Проверка]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [desktop]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Что сделать
+        type: choice
+        options: [проверить, stable]
+        default: проверить
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Решить, что собирать
+    # После неудачной проверки не делаем ничего: такой код людям не попадёт.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      channel: ${{ steps.plan.outputs.channel }}
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          WISH: ${{ inputs.channel }}
+          ALLOWED: ${{ vars.SKALA_RELEASES }}
+        run: |
+          sha=$(git rev-parse HEAD); channel=beta; build=true; publish=false
+          if [ "$EVENT" = workflow_run ] && [ "$ALLOWED" = on ]; then publish=true; fi
+          if [ "$EVENT" = workflow_run ]; then
+            # Менялись только документы: новая версия людям ни к чему.
+            last=$(git tag --list 'v*' --sort=-creatordate --merged | head -n 1)
+            if [ -n "$last" ] && [ -z "$(git diff --name-only "$last" HEAD -- . ':!*.md' ':!docs' ':!.claude' ':!.github')" ]; then build=false; publish=false; fi
+          fi
+          if [ "$WISH" = stable ]; then
+            channel=stable; publish=true
+            [ "$ALLOWED" = on ] || { echo "::error::Выпуски выключены. Создайте ключ подписи и переменную SKALA_RELEASES=on, см. docs/desktop.md"; exit 1; }
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Обычные версии выпускаются только из main"; exit 1; }
+            passed=$(gh run list --workflow ci.yml --commit "$sha" --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+            [ "$passed" -gt 0 ] || { echo "::error::У этого коммита нет пройденной «Проверки». Выпускать непроверенное нельзя."; exit 1; }
+          fi
+          printf 'sha=%s\nchannel=%s\nbuild=%s\npublish=%s\n' "$sha" "$channel" "$build" "$publish" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Собрать и проверить
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SKALA_OUT: ${{ github.workspace }}\out
+      PYTHONUTF8: "1"
+    outputs:
+      version: ${{ steps.number.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements*.txt
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: cargo-${{ hashFiles('desktop/Cargo.lock') }}
+      # Модель весит почти гигабайт и меняется редко.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/SkalaSlides/models
+          key: model-${{ hashFiles('server/skala/setup.py') }}
+
+      - name: Библиотеки
+        run: |
+          pip install --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt -r server/requirements-pack.txt
+      - name: Номер версии
+        id: number
+        run: echo "version=$(python desktop/release.py number ${{ needs.plan.outputs.channel }})" | tee -a "$GITHUB_OUTPUT"
+      - name: Окно и сервер
+        run: python desktop/build.py window server folder
+
+      - name: Модель и запись для проверки
+        run: |
+          (cd server && python -m skala.setup)
+          curl -fsSL -A "skala-slides-check" -o song.ogg https://upload.wikimedia.org/wikipedia/commons/5/52/Kazakhstan_2006.ogg
+      - name: Сервер работает и распознаёт песню
+        run: python desktop/check_server.py out/server song.ogg kk
+      - name: Установщик
+        run: |
+          python desktop/get_nsis.py
+          python desktop/build.py setup
+      - name: Установить, открыть, распознать песню, удалить
+        run: python desktop/check_setup.py out/Skala-Setup-x64.exe song.ogg kk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: version
+          path: out/versions/${{ steps.number.outputs.version }}
+          include-hidden-files: true
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Установщик для пробы, ${{ steps.number.outputs.version }}
+          path: out/Skala-Setup-x64.exe
+          retention-days: 14
+
+  release:
+    name: Подписать и выпустить
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    # Ключ подписи виден только этому заданию.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      SKALA_OUT: ${{ github.workspace }}\out
+      PYTHONUTF8: "1"
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version
+          path: out/versions/${{ needs.build.outputs.version }}
+      - name: Тот же номер, что у сборки
+        run: test "$(python desktop/release.py number ${{ needs.plan.outputs.channel }})" = "$VERSION"
+      - name: Инструмент подписи
+        working-directory: desktop
+        run: cargo build --release --locked -p skala-sign --target-dir ../out/sign
+      - name: Подписать список файлов
+        env:
+          SKALA_SIGN_KEY: ${{ secrets.SKALA_SIGN_KEY }}
+          SKALA_SIGN_PASSWORD: ${{ secrets.SKALA_SIGN_PASSWORD }}
+        run: out/sign/release/skala-sign file "out/versions/$VERSION/files.json"
+      - name: Архив для обновления и установщик
+        run: |
+          python desktop/get_nsis.py
+          python desktop/build.py archive setup
+          python desktop/check_setup.py out/Skala-Setup-x64.exe
+          python desktop/release.py notes > notes.md
+          python desktop/release.py card "out/Skala-$VERSION-x64.zip" card.json
+          (cd out && sha256sum Skala-Setup-x64.exe "Skala-$VERSION-x64.zip" > SHA256SUMS.txt)
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/Skala-Setup-x64.exe
+            out/Skala-*-x64.zip
+      - name: Выпуск
+        run: |
+          kind=$([ "${{ needs.plan.outputs.channel }}" = stable ] && echo --latest || echo --prerelease)
+          gh release create "v$VERSION" --target "${{ needs.plan.outputs.sha }}" --title "$VERSION" --notes-file notes.md $kind \
+            out/Skala-Setup-x64.exe "out/Skala-$VERSION-x64.zip" out/SHA256SUMS.txt
+      # Последним: программа узнаёт о версии, только когда её файлы уже на месте.
+      - name: Список версий
+        env:
+          SKALA_SIGN_KEY: ${{ secrets.SKALA_SIGN_KEY }}
+          SKALA_SIGN_PASSWORD: ${{ secrets.SKALA_SIGN_PASSWORD }}
+        run: |
+          mkdir -p feed/old feed/new
+          if gh release view updates > /dev/null 2>&1; then
+            gh release download updates --pattern versions.json --dir feed/old
+            old=feed/old/versions.json
+          else
+            # Первый выпуск. Дальше список обязан скачаться: иначе прежние версии пропали бы из истории.
+            test "$(gh release list --json tagName --jq '[.[] | select(.tagName | startswith("v")) | select(.tagName != "v'"$VERSION"'")] | length')" = 0
+            gh release create updates --prerelease --title "Список версий" --notes "Служебный выпуск: отсюда программа узнаёт о новых версиях. Сами версии лежат в своих выпусках."
+            old=""
+          fi
+          out/sign/release/skala-sign feed "$old" card.json feed/new/versions.json
+          gh release upload updates feed/new/versions.json --clobber
