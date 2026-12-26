@@ -147,10 +147,10 @@ fn copies() -> PathBuf {
 /// Достаёт папку из корзины: рядом с каждой удалённой $R… Windows хранит запись $I… с прежним путём. После проверки в корзине чисто.
 fn take_from_bin(folder: &Path) -> Option<usize> {
     let name = folder.file_name()?.to_str()?;
-    let bin = Path::new(folder.components().next()?.as_os_str()).join(r"\$Recycle.Bin");
+    let bin = format!(r"{}\$Recycle.Bin", folder.components().next()?.as_os_str().to_str()?);
     let all = fs::read_dir(bin).ok()?.flatten().flat_map(|own| fs::read_dir(own.path()).into_iter().flatten().flatten()).map(|f| f.path());
     all.filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("$I"))).find_map(|note| {
-        let was: Vec<u16> = fs::read(&note).ok()?.get(28..)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let was: Vec<u16> = fs::read(&note).ok()?.get(28..)?.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|c| *c != 0).collect();
         let thing = note.with_file_name(note.file_name()?.to_string_lossy().replacen("$I", "$R", 1));
         if !String::from_utf16_lossy(&was).ends_with(name) {
             return None;
