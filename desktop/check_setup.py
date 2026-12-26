@@ -32,7 +32,7 @@ COPIES = {"backups", "update-copies"}
 
 TITLE = "Удаление «Скалы»"
 PAGE, COPIES_TOO = "настройки программы", "Убрать копии?"  # по этим словам узнаём страницу с галочками и вопрос после неё
-OK, YES, NO = 1, 6, 7
+OK, ONLY_OK, YES, NO = 1, 2, 6, 7  # у сообщения с единственной кнопкой «ОК» её номер тот же, что у «Отмены»
 WM_COMMAND, BM_SETCHECK = 0x111, 0xF1
 user32 = ctypes.WinDLL("user32")
 user32.EnumChildWindows.argtypes = (wintypes.HWND, ctypes.c_void_p, wintypes.LPARAM)
@@ -185,7 +185,7 @@ def main(setup: Path, song: list[str]) -> None:
         if network.exists():
             fill(home)
             os.environ["SKALA_HOME"] = str(network)
-            by_window(setup, root, (PAGE, OK, "резервные копии"), (COPIES_TOO, YES), ("остались на месте", OK))
+            by_window(setup, root, (PAGE, OK, "резервные копии"), (COPIES_TOO, YES), ("остались на месте", ONLY_OK))
             assert left(home) == everything
             step("корзина не приняла копии: они остались на месте, и об этом сказано")
         else:
@@ -196,10 +196,12 @@ def main(setup: Path, song: list[str]) -> None:
 
 def sweep(home: Path) -> None:
     """Убирает всё, что поставила проверка, даже если она упала посередине."""
-    root = shown().get("InstallLocation")
-    places = ", ".join(f"'{p}\\*'" for p in (root, Path(tempfile.gettempdir()).resolve() / "~nsu*") if p)
-    subprocess.run(["powershell", "-NoProfile", "-Command", f"foreach ($p in {places}) {{ Get-Process | Where-Object {{ $_.Path -like $p }} | Stop-Process -Force }}"], check=False)
-    if root:
+    for h in dialogs():
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(h), ctypes.byref(pid))
+        subprocess.run(["taskkill", "/F", "/PID", str(pid.value)], check=False, capture_output=True)
+    if root := shown().get("InstallLocation"):
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-Process | Where-Object {{ $_.Path -like '{root}\\*' }} | Stop-Process -Force"], check=False)
         # _?= заставляет удаление дождаться конца. Кавычек вокруг него NSIS не понимает, поэтому строка, а не список.
         subprocess.run(f'"{root}\\uninstall.exe" /S _?={root}', check=False, timeout=120)
         shutil.rmtree(root, ignore_errors=True)
