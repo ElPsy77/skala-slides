@@ -8,8 +8,10 @@ import { spawnSync } from "node:child_process";
 export const DEBUG = 9333;
 export const ASK = { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` };
 
-const PLACE = ["HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments", "/v", "Skala.exe", "/f"];
-const reg = (what, ...more) => spawnSync("reg", [what, ...PLACE, ...more], { stdio: "ignore" });
-
-reg("add", "/d", ASK.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS);
-process.once("exit", () => reg("delete"));
+/** Настройка WebView2 для Skala.exe в реестре. Без значения: убирает её. */
+export function policy(name, value) {
+  const place = [`HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\${name}`, "/v", "Skala.exe", "/f"];
+  spawnSync("reg", value ? ["add", ...place, "/d", value] : ["delete", ...place], { stdio: "ignore" });
+}
+policy("AdditionalBrowserArguments", ASK.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS);
+process.once("exit", () => policy("AdditionalBrowserArguments"));

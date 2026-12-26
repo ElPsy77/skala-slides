@@ -1,12 +1,12 @@
 // Работа в окне: песня, язык, видеокарта, показ на втором экране, сохранение, вопрос при закрытии.
-import { attach, until, sleep, targets, newHome, dropHome, open, main, words, dialog, names, processes, quiet, killAll, step, state, log, HERE, ROOT, SONG, join, spawn, writeFileSync, existsSync, execFileSync } from "./lib.mjs";
-import assert from "node:assert/strict"; import { rmdirSync, statSync } from "node:fs"; import { spawnSync } from "node:child_process"; import { homedir } from "node:os";
+import { attach, until, sleep, targets, install, newHome, dropHome, open, main, words, dialog, quiet, killAll, link, press, windows, shot, step, join, writeFileSync, failed } from "./lib.mjs";
+import assert from "node:assert/strict"; import { rmdirSync, statSync } from "node:fs"; import { homedir } from "node:os";
+const SONG = process.env.SKALA_TEST_SONG; if (!SONG) throw new Error("Укажите запись песни в переменной SKALA_TEST_SONG");
 const home = newHome({ models: true });
-const gpu = process.argv[2] === "gpu"; if (gpu) spawnSync("cmd", ["/c", "mklink", "/J", join(home, "venv"), join(homedir(), "SkalaSlides", "venv")]);
+const gpu = process.argv[2] === "gpu"; if (gpu) link(join(home, "venv"), join(homedir(), "SkalaSlides", "venv"));
 writeFileSync(join(home, "desktop.json"), JSON.stringify({ folder: home, check: false }));
-const windows = () => { const id = processes().find((p) => p.path.endsWith("1.2.0\\Skala.exe")).id; return execFileSync("pwsh.exe", ["-NoProfile", "-File", join(HERE, "windows.ps1"), "-Id", String(id)], { encoding: "utf8" }).split(/\r?\n/).filter((l) => l.includes("Tauri Window")); };
 try {
-  open(home); const p = await main();
+  install(); open(home); const p = await main();
   await until("распознавание готово", async () => /Распознавание работает на (видеокарте|процессоре)/.test(await words(p)), 20000);
   step((await words(p)).match(/Распознавание работает[^\n]+/)[0]);
   // перетащить запись на главную страницу
@@ -15,9 +15,9 @@ try {
   await until("вопрос о языке", async () => (await dialog(p)).includes("На каком языке эта песня?"));
   assert.equal(await p.js("document.querySelectorAll('.work').length"), 0); await sleep(500);
   const jobs = []; await p.send("Network.enable");
-  await p.click({ css: ".languages .kk" }); await p.shot(join(HERE, "shot-language.png"));
+  await p.click({ css: ".languages .kk" }); await p.shot(shot("language"));
   const t = Date.now(); await p.click({ css: "dialog footer button", text: "Распознать" });
-  await until("экран ожидания", async () => (await words(p)).includes("Язык: казахский"), 8000); await sleep(1200); await p.shot(join(HERE, "shot-listening.png"));
+  await until("экран ожидания", async () => (await words(p)).includes("Язык: казахский"), 8000); await sleep(1200); await p.shot(shot("listening"));
   // крестик посреди распознавания: вопрос
   void p.js("window.skalaClose()"); await until("вопрос при закрытии", async () => (await dialog(p)).includes("Программа слушает песню")); await p.click({ css: "dialog footer button", text: "Не закрывать" });
   await until("проверка текста", () => p.js("!!document.querySelector('.review')"), 90000);
@@ -32,18 +32,17 @@ try {
   const line = () => hall.js("document.querySelector('.output').textContent");
   const first = await line(); await p.key("ArrowRight", "ArrowRight", 39); await until("следующий слайд", async () => (await line()) !== first);
   await p.key("b", "KeyB", 66); await until("чёрный экран", () => hall.js("!!document.querySelector('.curtain.closed')")); await p.key("b", "KeyB", 66);
-  await p.shot(join(HERE, "shot-pult.png")); await hall.shot(join(HERE, "shot-hall.png"));
-  void p.js("window.skalaClose()"); await until("вопрос при показе", async () => (await dialog(p)).includes("Идёт показ")); await p.shot(join(HERE, "shot-ask.png")); await p.click({ css: "dialog footer button", text: "Не закрывать" }); await sleep(200);
+  await p.shot(shot("pult")); await hall.shot(shot("hall"));
+  void p.js("window.skalaClose()"); await until("вопрос при показе", async () => (await dialog(p)).includes("Идёт показ")); await p.shot(shot("ask")); await p.click({ css: "dialog footer button", text: "Не закрывать" }); await sleep(200);
   await p.key("Escape", "Escape", 27); await until("зал закрылся", async () => !(await targets()).some((x) => x.url.includes("/show/")));
   assert.ok(!windows().some((l) => l.includes("Экран для зала"))); step("показ: второй экран целиком, пульт и клавиши здесь, Esc закрывает зал");
   // сохранить PowerPoint через окно Windows
   await p.click({ css: ".get" }); await p.click({ css: ".export button", text: "Сохранить" });
-  spawnSync("pwsh.exe", ["-NoProfile", "-File", join(HERE, "enter.ps1"), "-Root", ROOT], { stdio: "inherit" });
+  console.log(press(1).split("\n")[0]);
   await until("сообщение о сохранении", async () => (await words(p)).includes("Сохранено: «"), 12000); const saved = (await words(p)).match(/Сохранено: «([^»]+)»/)[1];
-  assert.ok(statSync(join(home, saved)).size > 50000); step(`сохранено через окно Windows: ${saved}, ${statSync(join(home, saved)).size} байт`); await p.shot(join(HERE, "shot-saved.png"));
+  assert.ok(statSync(join(home, saved)).size > 50000); step(`сохранено через окно Windows: ${saved}, ${statSync(join(home, saved)).size} байт`); await p.shot(shot("saved"));
   assert.deepEqual([...p.logs, ...hall.logs].filter((l) => /^(error|исключение)/.test(l)), []);
   void p.js("window.skalaClose()").catch(() => {}); await quiet(); step("закрылась целиком");
-} catch (e) { console.error(e); process.exitCode = 1; console.error(names()); try { console.error(log(home)); const q = await attach("127.0.0.1:87", 1500); await q.shot(join(HERE, "shot-fail.png")); } catch {} } finally { killAll(); await sleep(500); if (gpu) rmdirSync(join(home, "venv")); await dropHome(home); }
-if (gpu) assert.ok(existsSync(join(homedir(), "SkalaSlides", "venv", "Scripts"))); // убрали ссылку, а не саму папку
-if (gpu) assert.ok(existsSync(join(homedir(), "SkalaSlides", "models", "vocals")));
+} catch (e) { await failed(e, home); } finally { killAll(); await sleep(500); if (gpu) rmdirSync(join(home, "venv")); await dropHome(home); }
+for (const f of ["models/vocals", ...(gpu ? ["venv/Scripts"] : [])]) assert.ok(statSync(join(homedir(), "SkalaSlides", f))); // убрали ссылки, а не сами папки
 process.exit();

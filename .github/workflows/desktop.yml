@@ -136,9 +136,57 @@ jobs:
           path: out/Skala-Setup-x64.exe
           retention-days: 14
 
+  # Настоящие обновления и поломки: программа с пробным ключом ставится, обновляется, возвращается и ломается на этой же машине.
+  # Ключ живёт только внутри make.py и исчезает вместе с ним. Что проверяет каждый сценарий: desktop/trial/README.md.
+  trial:
+    name: Обновление и возврат
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements*.txt
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: cargo-${{ hashFiles('desktop/Cargo.lock') }}
+      - name: Библиотеки
+        run: pip install --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt -r server/requirements-pack.txt
+      - name: Две версии с пробным ключом и сайт с ними
+        run: python desktop/trial/make.py
+      # Все сценарии до конца, даже если один упал: так за один запуск видно всё сразу.
+      - name: Обновление, возврат, поломки
+        run: |
+          bad=""
+          for one in first update fewer broken trouble; do
+            echo "::group::$one"
+            node "desktop/trial/$one.mjs" || bad="$bad $one"
+            echo "::endgroup::"
+          done
+          test -z "$bad" || { echo "::error::Не прошли:$bad"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Снимки экрана
+          path: ~/SkalaSlides/build/trial/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
   release:
     name: Подписать и выпустить
-    needs: [plan, build]
+    needs: [plan, build, trial]
     if: needs.plan.outputs.publish == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
