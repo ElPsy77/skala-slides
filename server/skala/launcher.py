@@ -17,17 +17,19 @@ import webbrowser
 import uvicorn
 
 from .app import create_app
-from .config import HOST, PORT, default_paths
+from .config import HOST, PORT, Paths, default_paths
 from .gate import PasswordGate, secret_of
 
 _IDLE_SECONDS = 3 * 3600
 
 
-def _ours(port: int) -> bool:
+def _ours(port: int, paths: Paths) -> bool:
+    """Наша программа с этой же папкой данных. С другой папкой это другая программа, ей мешать незачем."""
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(f"http://{HOST}:{port}/api/status", timeout=2) as r:
-            return json.load(r).get("app") == "skala-slides"
+            status = json.load(r)
+            return status.get("app") == "skala-slides" and os.path.normcase(status.get("home", "")) == os.path.normcase(paths.home)
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -38,12 +40,12 @@ def _busy(port: int) -> bool:
         return s.connect_ex((HOST, port)) == 0
 
 
-def _choose_port() -> tuple[int, bool]:
+def _choose_port(paths: Paths) -> tuple[int, bool]:
     """Порт и признак, что на нём уже работает наша программа."""
     for port in range(PORT, PORT + 10):
         if not _busy(port):
             return port, False
-        if _ours(port):
+        if _ours(port, paths):
             return port, True
     raise SystemExit("Все порты с 8765 по 8774 заняты другими программами.")
 
@@ -89,7 +91,7 @@ def main() -> None:
     paths = default_paths()
     paths.ensure()
     address = paths.home / "address.txt"
-    port, running = _choose_port()
+    port, running = _choose_port(paths)
     url = f"http://{HOST}:{port}/"
 
     def show() -> None:

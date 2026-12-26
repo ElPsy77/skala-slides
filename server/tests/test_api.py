@@ -1,21 +1,25 @@
+import hashlib
 import io
 import json
 import re
+import threading
 import time
 import zipfile
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from pptx import Presentation
 
 from audio_samples import write_audio
-from skala import fonts
+from skala import fonts, supplies
 from skala.app import create_app
 from skala.asr.engine import LANGUAGES, NoVoice
 from skala.config import RESOURCES, Paths
 from skala.links import LinkError
+from skala.setup import Item
 from test_pptx import deck
 
 
@@ -321,6 +325,54 @@ def test_status_does_not_wait_for_the_graphics_card(paths, web):
     assert time.time() - started < 1
     time.sleep(1.6)
     assert api.get("/api/status").json()["asr"]["ready"] is True
+
+
+def test_window_may_talk_to_its_page_and_a_browser_may_not(paths, engine, web, monkeypatch):
+    def policy():
+        return TestClient(create_app(paths, engine=engine, web_dist=web), base_url="http://127.0.0.1:8765").get("/").headers["content-security-policy"]
+
+    assert "ipc.localhost" not in policy()
+    monkeypatch.setattr("skala.app.IN_WINDOW", True)
+    assert "connect-src 'self' http://ipc.localhost" in policy()
+
+
+def test_program_says_when_it_is_busy(api, engine, tmp_path):
+    assert api.get("/api/status").json()["busy"] is False
+    hold = threading.Event()
+    engine.transcribe = lambda *_: hold.wait(5) and {}
+    job = api.post("/api/transcribe", json={"audio": upload(api, tmp_path)["id"]}).json()
+    assert api.get("/api/status").json()["busy"] is True
+    hold.set()
+    wait(api, job)
+    assert api.get("/api/status").json()["busy"] is False
+
+
+def test_model_is_downloaded_from_the_page(paths, engine, web, monkeypatch):
+    data = b"model"
+    item = Item("модель", "models/m.bin", "https://example.org/m", len(data), hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(supplies, "items", lambda gpu: [item])
+    monkeypatch.setattr("skala.app.connect", lambda: httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=data))))
+    looked = []
+    engine.status = lambda: looked.append(1) or {"ready": True, "device": "cpu", "canSeparate": True, "trouble": None}
+    api = TestClient(create_app(paths, engine=engine, web_dist=web), base_url="http://127.0.0.1:8765")
+    assert api.get("/api/setup").json()["model"] == {"ready": False, "left": 5}
+    assert api.post("/api/setup", json={"what": "model"}).status_code == 202
+    for _ in range(200):
+        if (s := api.get("/api/setup").json())["model"]["ready"] and not s["work"]:
+            break
+        time.sleep(0.02)
+    assert (paths.models / "m.bin").read_bytes() == data
+    for _ in range(100):
+        if len(looked) == 2:
+            return  # после загрузки программа сама заново проверила распознавание
+        time.sleep(0.02)
+    raise AssertionError("распознавание не проверено заново")
+
+
+def test_no_room_for_the_model_is_explained(api, monkeypatch):
+    monkeypatch.setattr("skala.setup._free", lambda _p: 1000)
+    r = api.post("/api/setup", json={"what": "model"})
+    assert r.status_code == 400 and "места" in r.json()["error"]
 
 
 def test_quit_button_stops_the_program(paths, engine, web):

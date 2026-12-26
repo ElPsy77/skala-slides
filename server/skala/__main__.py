@@ -1,5 +1,7 @@
-"""python -m skala. Окна консоли у программы нет, поэтому о сбое при запуске говорит окно Windows."""
+"""python -m skala. Окна консоли у программы нет, поэтому о сбое при запуске говорит окно Windows.
+В настольной версии об этом говорит её окно, а сюда оно передаёт поток ошибок."""
 
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -33,8 +35,12 @@ def run() -> None:
         if isinstance(e.code, str):
             _tell(e.code)
         raise
-    except Exception:
-        _tell(f"Программа не запустилась. Запустите файл «install» в папке программы и попробуйте снова.\n\nПодробности: {_write_down()}")
+    except Exception as e:
+        log = _write_down()
+        if os.environ.get("SKALA_SHELL"):
+            _tell(f"{type(e).__name__}: {e}")
+        else:
+            _tell(f"Программа не запустилась. Запустите файл «install» в папке программы и попробуйте снова.\n\nПодробности: {log}")
         sys.exit(1)
 
 

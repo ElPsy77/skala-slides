@@ -92,6 +92,30 @@ def test_busy_port_is_not_a_problem(tmp_path, port):
             p.kill()
 
 
+def test_program_with_another_folder_is_not_taken_for_this_one(tmp_path, port):
+    """Две папки данных: две программы. Иначе вторая молча закрылась бы, приняв чужие презентации за свои."""
+    first, second = launch(tmp_path / "одна", port), None
+    try:
+        wait_until_up(port)
+        second = launch(tmp_path / "другая", port)
+        assert Path(wait_until_up(port + 1)["home"]) == tmp_path / "другая"
+    finally:
+        first.kill()
+        if second:
+            second.kill()
+
+
+def test_window_gets_the_reason_without_advice_for_the_browser_version(tmp_path, port):
+    """В настольной версии нет файла install: совет запустить его сбил бы человека с толку."""
+    broken = tmp_path / "bad"
+    broken.mkdir()
+    (broken / "uvicorn.py").write_text("raise ImportError('библиотека не установлена')", encoding="utf-8")
+    p = launch(tmp_path / "home", port, PYTHONPATH=str(broken), SKALA_SHELL="1")
+    _, err = p.communicate(timeout=20)
+    assert p.returncode == 1 and "install" not in err.decode("utf-8")
+    assert "библиотека не установлена" in err.decode("utf-8")
+
+
 def test_failure_at_start_is_written_down_and_explained(tmp_path, port):
     broken = tmp_path / "bad"
     broken.mkdir()

@@ -1,0 +1,89 @@
+"""Сборка настольной версии. Что делает каждый шаг, см. docs/desktop.md.
+
+    python desktop/build.py server     сервер вместе с Python (PyInstaller)
+    python desktop/build.py window     окно и запускатель (cargo)
+    python desktop/build.py folder     папка версии: окно, сервер, лицензии и files.json со списком файлов
+    python desktop/build.py archive    архив для обновления
+    python desktop/build.py setup      установщик (нужен NSIS)
+
+Без имени шага выполняет первые три. Результат лежит вне папки программы: SKALA_OUT или SkalaSlides/build/out."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "desktop"
+OUT = Path(os.environ.get("SKALA_OUT") or Path.home() / "SkalaSlides" / "build" / "out")
+VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "server" / "skala" / "__init__.py").read_text(encoding="utf-8"))[1]
+DATA_FORMAT = 1  # какие презентации умеет читать эта версия: число version в файле презентации
+FOLDER = OUT / "versions" / VERSION
+ARCHIVE = OUT / f"Skala-{VERSION}-x64.zip"
+
+
+def run(*command, **env) -> None:
+    print(">", *command, flush=True)
+    subprocess.run([str(c) for c in command], check=True, env={**os.environ, **env})
+
+
+def server() -> None:
+    # Чистый PATH: иначе PyInstaller берёт библиотеки Visual C++ из первой попавшейся программы, например из Java.
+    windows = os.environ["SystemRoot"]
+    clean = os.pathsep.join([str(Path(sys.executable).parent), str(Path(windows, "System32")), windows])
+    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean)
+
+
+def window() -> None:
+    run("cargo", "build", "--release", "--locked", "--manifest-path", DESKTOP / "Cargo.toml", SKALA_VERSION=VERSION)
+
+
+def _target() -> Path:
+    return Path(os.environ.get("CARGO_TARGET_DIR") or DESKTOP / "target") / "release"
+
+
+def _digest(f: Path) -> str:
+    with open(f, "rb") as s:
+        return hashlib.file_digest(s, "sha256").hexdigest()
+
+
+def folder() -> None:
+    """Собирает папку версии и список её файлов. Подписывают потом именно список."""
+    shutil.rmtree(FOLDER, ignore_errors=True)
+    FOLDER.mkdir(parents=True)
+    shutil.copytree(OUT / "server", FOLDER / "server")
+    shutil.copy2(_target() / "skala-app.exe", FOLDER / "Skala.exe")
+    shutil.copy2(_target() / "skala-launcher.exe", FOLDER / "launcher.exe")
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(ROOT / name, FOLDER / name)
+    files = {f.relative_to(FOLDER).as_posix(): [f.stat().st_size, _digest(f)] for f in sorted(FOLDER.rglob("*")) if f.is_file()}
+    about = {"version": VERSION, "channel": "beta" if "-" in VERSION else "stable", "date": time.strftime("%Y-%m-%d"), "data": DATA_FORMAT, "files": files}
+    (FOLDER / "files.json").write_text(json.dumps(about, ensure_ascii=False, indent=0), encoding="utf-8", newline="\n")
+    print(f"{FOLDER}: {len(files)} файлов, {sum(s for s, _ in files.values()) / 1e6:.0f} МБ")
+
+
+def archive() -> None:
+    if not (FOLDER / "files.json.sig").is_file():
+        sys.exit("Список файлов не подписан: нет files.json.sig. Программа такое обновление не примет.")
+    with zipfile.ZipFile(ARCHIVE, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for f in sorted(FOLDER.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(FOLDER).as_posix())
+    print(f"{ARCHIVE}: {ARCHIVE.stat().st_size / 1e6:.0f} МБ, SHA-256 {_digest(ARCHIVE)}")
+
+
+STEPS = {"server": server, "window": window, "folder": folder, "archive": archive}
+
+if __name__ == "__main__":
+    for step in sys.argv[1:] or ["server", "window", "folder"]:
+        started = time.time()
+        STEPS[step]()
+        print(f"{step}: {time.time() - started:.0f} с", flush=True)

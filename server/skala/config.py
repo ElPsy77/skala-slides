@@ -12,6 +12,11 @@ PORT = int(os.environ.get("SKALA_PORT", "8765"))
 WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 RESOURCES = Path(__file__).resolve().parent / "resources"
 
+# Сервер запустило окно настольной версии: советы «запустите install» там неуместны, такого файла нет.
+IN_WINDOW = os.environ.get("SKALA_SHELL") == "1"
+HOW_TO_REINSTALL = "Установите её заново: презентации останутся на месте." if IN_WINDOW else "Запустите файл «install» в папке программы."
+HOW_TO_REPAIR = "Откройте на главной странице меню «⋯», «Настройки» и нажмите «Проверить и починить»." if IN_WINDOW else "Запустите файл «install» в папке программы."
+
 MAX_AUDIO_BYTES = 600 * 1024 * 1024
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 MAX_IMPORT_BYTES = 300 * 1024 * 1024
