@@ -10,8 +10,8 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { ASK, DEBUG } from "./port.mjs";
 
-const DEBUG = 9333;
 const [root, song, language = "auto"] = [resolve(process.argv[2] ?? ""), process.argv[3] && resolve(process.argv[3]), process.argv[4]];
 if (!process.argv[2] || !existsSync(join(root, "Skala.exe"))) {
   console.error("Где установлена программа? node desktop/check.mjs <папка со Skala.exe> [песня.mp3] [ru]");
@@ -102,7 +102,7 @@ if (song) spawnSync("cmd", ["/c", "mklink", "/J", join(home, "models"), join(hom
 writeFileSync(join(home, "desktop.json"), JSON.stringify({ check: false }));
 
 async function open() {
-  spawn(join(root, "Skala.exe"), [], { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${DEBUG}` }, stdio: "ignore" });
+  spawn(join(root, "Skala.exe"), [], { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", ...ASK }, stdio: "ignore" });
   const page = await attach("127.0.0.1:879", 150_000);
   await until("главная страница", () => page.js("!!document.querySelector('.home h1')"), 30_000);
   return page;

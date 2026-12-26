@@ -1,5 +1,5 @@
 // Маленький клиент протокола Chrome: Playwright подменяет полный экран, а здесь всё как у человека.
-export const PORT = 9333;
+import { DEBUG as PORT } from "../port.mjs";
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export async function targets() {
   try { return (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((t) => t.type === "page"); } catch { return []; }

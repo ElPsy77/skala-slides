@@ -1,7 +1,7 @@
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync, rmdirSync, lstatSync } from "node:fs";
 import { homedir, tmpdir } from "node:os"; import { join } from "node:path";
-import { attach, until, sleep, targets, PORT } from "./cdp.mjs";
+import { attach, until, sleep, targets } from "./cdp.mjs"; import { ASK } from "../port.mjs";
 export { attach, until, sleep, targets };
 export const HERE = import.meta.dirname, ROOT = process.env.SKALA_TEST_ROOT ?? join(homedir(), "SkalaSlides", "build", "проба", "Скала для зала");
 export const SONG = process.env.SKALA_TEST_SONG, PYTHON = process.env.SKALA_TEST_PYTHON ?? join(homedir(), "SkalaSlides", "venv", "Scripts", "python.exe");
@@ -27,7 +27,7 @@ export async function dropHome(home) {
   for (let i = 0; i < 20; i++) { try { rmSync(home, { recursive: true, force: true }); return; } catch { await sleep(300); } }
 }
 export function open(home, env = {}, ...args) {
-  return spawn(join(ROOT, "Skala.exe"), args, { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, ...env }, stdio: "ignore" });
+  return spawn(join(ROOT, "Skala.exe"), args, { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", ...ASK, ...env }, stdio: "ignore" });
 }
 export async function main() {
   const p = await attach("127.0.0.1:87", 60000);
