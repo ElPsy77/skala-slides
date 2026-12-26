@@ -171,8 +171,12 @@ def test_english_is_looked_for_to_the_end_once_it_is_heard(sing, part):
     assert hints.count("en") == hints.count("auto")
 
 
-def test_language_chosen_by_hand_is_not_questioned(sing):
-    assert set(sing("en", language="ru")[1]) == {"ru"}
+@pytest.mark.parametrize("language", ["ru", "kk", "en", "ru-kk", "ru-en"])
+def test_language_chosen_by_hand_is_not_questioned(sing, language):
+    """Человек ответил сам: каждый отрезок слушаем один раз и только с его ответом. Так быстрее, чем «определить сам»."""
+    by_hand, by_itself = sing("en", language=language)[1], sing("en")[1]
+    assert set(by_hand) == {language}
+    assert len(by_hand) < len(by_itself)
 
 
 def wait(runner, job, *states, timeout=5):

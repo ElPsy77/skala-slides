@@ -1,5 +1,6 @@
 import { ArrowLeft, AudioLines, FileAudio, Link2, X } from "lucide-react";
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type Language, languageNote } from "../core/languages";
 import { parseLyrics } from "../core/lyrics";
 import { titleFromFile } from "../core/names";
 import { applyReview, readReview, type Review, reviewFromDraft, reviewFromSong } from "../core/review";
@@ -9,13 +10,13 @@ import type { SongAudio } from "../core/types";
 import { api, ApiError, errorText, finish, type Heard, isAbort, type Job, type Status } from "../state/api";
 import { deckOf, useEditor } from "../state/editor";
 import { toast } from "../state/toasts";
-import { Button, IconButton, Switch } from "./bits";
+import { Button, IconButton } from "./bits";
 import { AUDIO_ACCEPT, kindOf } from "./files";
+import { LanguageDialog } from "./Language";
 import { ReviewScreen } from "./Review";
 import "./song.css";
 import { clock, slides } from "./words";
 
-const LANGUAGES: [string, string][] = [["auto", "Определить сам"], ["ru", "Русский"], ["kk", "Казахский"], ["ru-kk", "Русский и казахский"], ["en", "Английский"], ["ru-en", "Русский и английский"]];
 const STAGES: Record<string, string> = { upload: "Копирую запись", download: "Скачиваю запись", decode: "Открываю запись", vocals: "Отделяю голос от музыки", listen: "Слушаю слова" };
 
 const memoryKey = (project: string) => `skala:review:${project}`;
@@ -31,6 +32,8 @@ interface Work {
   stage: string;
   progress: number;
   name: string;
+  /** Известен, когда запись уже слушают. */
+  language?: Language;
 }
 
 export function AddSong({ start, onClose }: { start: { file?: File; song?: string }; onClose: () => void }) {
@@ -43,7 +46,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
   const [work, setWork] = useState<Work | null>(null);
   const [audio, setAudio] = useState<SongAudio | null>(null);
   const [problem, setProblem] = useState<{ text: string; separate?: boolean } | null>(null);
-  const [language, setLanguage] = useState("auto");
+  const [asking, setAsking] = useState(false);
   const [separate, setSeparate] = useState(false);
   const [link, setLink] = useState("");
   const [text, setText] = useState("");
@@ -56,45 +59,42 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
     return () => stop.current?.abort();
   }, []);
 
-  const step = (name: string) => (j: Job<unknown>) => setWork({ stage: j.stage || "decode", progress: j.progress, name });
-
-  const listen = async (a: SongAudio, signal: AbortSignal, apart: boolean) => {
-    setAudio(a);
-    const job = await api.transcribe(a.id, language, apart);
-    const { words } = await finish<Heard>(job, step(a.name), signal);
-    const own = { id: a.id, name: a.name, duration: a.duration };
-    setReview(reviewFromDraft(draftFromWords(words, useEditor.getState().project!.maxChars), { audio: own, words, title: titleFromFile(a.name) }));
-  };
-  const run = async (name: string, stage: string, job: (signal: AbortSignal) => Promise<void>, apart = separate) => {
+  const run = async (first: Work, job: (signal: AbortSignal, step: (j: Job<unknown>) => void) => Promise<void>) => {
     const c = new AbortController();
     stop.current = c;
     setProblem(null);
-    setWork({ stage, progress: 0, name });
+    setAsking(false);
+    setWork(first);
     try {
-      await job(c.signal);
+      await job(c.signal, (j) => setWork({ ...first, stage: j.stage || first.stage, progress: j.progress }));
     } catch (e) {
-      if (!isAbort(e)) setProblem({ text: errorText(e), separate: e instanceof ApiError && /голос/i.test(e.message) && !apart });
+      if (!isAbort(e)) setProblem({ text: errorText(e), separate: e instanceof ApiError && /голос/i.test(e.message) && !separate });
     }
     setWork(null);
   };
 
-  const fromFile = useCallback(async (file: File) => {
+  /** Запись на месте. Слушать её начинаем только после ответа о языке. */
+  const accept = (a: SongAudio) => {
+    setAudio(a);
+    setSeparate(false);
+    setAsking(true);
+  };
+  const listen = (a: SongAudio, language: Language) => run({ name: a.name, stage: "decode", progress: 0, language }, async (signal, step) => {
+    const { words } = await finish<Heard>(await api.transcribe(a.id, language, separate), step, signal);
+    const own = { id: a.id, name: a.name, duration: a.duration };
+    setReview(reviewFromDraft(draftFromWords(words, useEditor.getState().project!.maxChars), { audio: own, words, title: titleFromFile(a.name) }));
+  });
+
+  const fromFile = async (file: File) => {
     const kind = kindOf(file);
     if (kind === "text") {
       const lyrics = parseLyrics(decodeText(new Uint8Array(await file.arrayBuffer())));
       return setReview(reviewFromDraft(lyrics, { title: lyrics.title ?? titleFromFile(file.name) }));
     }
     if (kind !== "audio") return setProblem({ text: "Это не запись. Подойдут MP3, WAV, M4A, OGG, FLAC, AAC, WMA и видео MP4 со звуком." });
-    await run(file.name, "upload", async (signal) => listen(await api.addAudio(file, signal), signal, separate));
-  }, [separate, language]);
-  const fromLink = () => run(link, "download", async (signal) => {
-    const job = await api.audioByLink(link.trim());
-    await listen(await finish<SongAudio>(job, step(link), signal), signal, separate);
-  });
-  const again = (apart: boolean) => {
-    if (apart) setSeparate(true);
-    void run(audio!.name, "decode", (signal) => listen(audio!, signal, apart), apart);
+    await run({ name: file.name, stage: "upload", progress: 0 }, async (signal) => accept(await api.addAudio(file, signal)));
   };
+  const fromLink = () => run({ name: link, stage: "download", progress: 0 }, async (signal, step) => accept(await finish<SongAudio>(await api.audioByLink(link.trim()), step, signal)));
 
   const begun = useRef(false);
   useEffect(() => {
@@ -135,7 +135,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
         <ReviewScreen
           key={review.parts[0]?.id ?? "empty"} start={review} onChange={remember} onDone={done}
           onBack={() => { if (review.song) return onClose(); setDraft(remembered(project.id)); setReview(null); }}
-          {...(more && !review.song && { onAgain: () => { setAudio(review.audio!); setDraft(remembered(project.id)); setReview(null); } })}
+          {...(more && !review.song && { onAgain: () => { setDraft(remembered(project.id)); setReview(null); accept(review.audio!); } })}
         />
       </div>
     );
@@ -159,6 +159,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
           <AudioLines size={36} strokeWidth={1.5} />
           <h2>{STAGES[work.stage] ?? "Готовлю запись"}</h2>
           <p className="muted">{work.name}</p>
+          {work.language && <p className="muted">{languageNote(work.language)}</p>}
           <div className="progress" role="progressbar" aria-valuenow={Math.round(work.progress * 100)} aria-label={STAGES[work.stage]}><i style={{ width: `${Math.max(2, work.progress * 100)}%` }} /></div>
           <p className="muted small">Запись остаётся {status?.remote ? "там, где работает программа" : "на этом компьютере"}. {status?.asr?.device === "cpu" && "Без видеокарты песня распознаётся около полуминуты."}</p>
           <Button onClick={() => stop.current?.abort()}><X size={16} />Отменить</Button>
@@ -175,7 +176,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
           {problem && (
             <p className="notice bad" role="alert">
               <span className="grow">{problem.text}</span>
-              {problem.separate && audio && status?.asr?.canSeparate && <Button onClick={() => again(true)}>Отделить голос и попробовать снова</Button>}
+              {problem.separate && audio && status?.asr?.canSeparate && <Button onClick={() => { setSeparate(true); setAsking(true); }}>Отделить голос и попробовать снова</Button>}
             </p>
           )}
           <section>
@@ -193,26 +194,15 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
             {audio && (
               <p className="notice">
                 <span className="grow">{audio.name}, {clock(audio.duration)}</span>
-                <Button kind="primary" onClick={() => again(separate)}>Распознать заново</Button>
+                <Button kind="primary" onClick={() => setAsking(true)}>Распознать</Button>
               </p>
             )}
             <form className="by-link" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void fromLink(); }}>
               <label className="visually-hidden" htmlFor="link">Ссылка на аудиофайл</label>
               <input id="link" className="input" value={link} placeholder="Или ссылка на аудиофайл" inputMode="url" onChange={(e) => setLink(e.target.value)} />
-              <Button type="submit" disabled={!link.trim() || ready === false}><Link2 size={16} />Скачать и распознать</Button>
+              <Button type="submit" disabled={!link.trim() || ready === false}><Link2 size={16} />Скачать</Button>
             </form>
             <p className="muted small">Подойдёт прямая ссылка на файл, Google Диск, Яндекс Диск или Dropbox с открытым доступом. С YouTube и музыкальных сервисов скачивать нельзя.</p>
-            <div className="options">
-              <label className="field"><span className="label">Язык песни</span>
-                <select className="select" value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select>
-              </label>
-              {status?.asr?.canSeparate && (
-                <div>
-                  <Switch label="Сначала отделить голос от музыки" checked={separate} onChange={setSeparate} />
-                  <p className="muted small">Помогает, когда музыка громче голоса. {status.asr.device === "cpu" ? "Без видеокарты это ещё около двух минут." : "Займёт немного дольше."}</p>
-                </div>
-              )}
-            </div>
           </section>
           <section>
             <h3>Из готового текста</h3>
@@ -220,6 +210,12 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
             <Button kind="primary" disabled={!text.trim()} onClick={() => { const lyrics = parseLyrics(text); setReview(reviewFromDraft(lyrics, { title: lyrics.title ?? "" })); }}>Разложить на части</Button>
           </section>
         </div>
+      )}
+      {asking && audio && !work && (
+        <LanguageDialog
+          audio={audio} separate={separate} slow={status?.asr?.device === "cpu"} {...(status?.asr?.canSeparate && { onSeparate: setSeparate })}
+          onBack={() => setAsking(false)} onOther={() => picker.current!.click()} onStart={(l) => void listen(audio, l)}
+        />
       )}
     </div>
   );

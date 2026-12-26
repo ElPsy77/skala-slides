@@ -1,7 +1,9 @@
 import io
 import json
+import re
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +13,7 @@ from pptx import Presentation
 from audio_samples import write_audio
 from skala import fonts
 from skala.app import create_app
-from skala.asr.engine import NoVoice
+from skala.asr.engine import LANGUAGES, NoVoice
 from skala.config import RESOURCES, Paths
 from skala.links import LinkError
 from test_pptx import deck
@@ -167,6 +169,21 @@ def test_transcription_runs_as_a_job(api, engine, tmp_path):
     j = wait(api, api.post("/api/transcribe", json={"audio": a["id"], "language": "kk", "separate": True}).json())
     assert j["status"] == "done" and j["result"]["words"][0]["w"] == "Свят"
     assert engine.calls == [(".wav", "kk", True)]
+
+
+def offered():
+    """Языки, которые предлагает окно «На каком языке эта песня?»."""
+    text = (Path(__file__).resolve().parents[2] / "web" / "src" / "core" / "languages.ts").read_text(encoding="utf-8")
+    return re.findall(r'^  "?([a-z-]+)"?: "', text, re.M)
+
+
+def test_every_offered_language_reaches_the_engine_unchanged(api, engine, tmp_path):
+    a = upload(api, tmp_path)
+    assert set(offered()) == {"ru", "kk", "en", "ru-kk", "ru-en", "auto"}
+    for language in offered():
+        wait(api, api.post("/api/transcribe", json={"audio": a["id"], "language": language}).json())
+    assert [language for _, language, _ in engine.calls] == offered()
+    assert set(offered()) <= LANGUAGES  # незнакомый язык движок молча заменил бы на «определить сам»
 
 
 def test_no_voice_is_reported_in_words(api, engine, tmp_path):
