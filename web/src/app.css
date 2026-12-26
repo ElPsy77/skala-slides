@@ -119,6 +119,7 @@ svg { display: block; flex: none; }
 .menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; box-shadow: 0 24px 80px rgb(0 0 0 / 0.6); }
+.dialog:focus { outline: none; }
 .dialog.wide { width: min(880px, calc(100vw - 32px)); }
 .dialog::backdrop { background: rgb(10 7 6 / 0.72); }
 .dialog > form { display: grid; grid-template-rows: auto 1fr auto; max-height: inherit; }

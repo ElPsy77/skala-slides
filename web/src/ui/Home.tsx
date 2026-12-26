@@ -219,7 +219,8 @@ export function Home() {
         <h1 className="grow">Презентации</h1>
         <input ref={picker} type="file" hidden accept={`${DECK_ACCEPT},${AUDIO_ACCEPT}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void start(f); }} />
         <Button onClick={() => picker.current!.click()} disabled={!!busy}><FileUp size={16} />Открыть файл</Button>
-        <Button kind="primary" onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
+        {/* Главная кнопка на экране одна. Пока нет модели, это её загрузка. */}
+        <Button kind={status?.asr?.ready === false && !status.remote ? "plain" : "primary"} onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
       </div>
       {problem && <p className="problem" role="alert">{problem} <Button kind="quiet" onClick={load}>Повторить</Button></p>}
       {busy && <p className="muted" role="status">{busy}</p>}

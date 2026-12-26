@@ -7,8 +7,9 @@ import { Button } from "./bits";
 import { megabytes, timeLeft } from "./words";
 
 /** Состояние загрузок на компьютере. Пока что-то скачивается, спрашиваем часто. */
-export function useSetup(on = true): { setup: Setup | null; run: (what: SetupWork["what"]) => void; stop: () => void } {
+export function useSetup(on = true): { setup: Setup | null; asked: boolean; run: (what: SetupWork["what"]) => void; stop: () => void } {
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [asked, setAsked] = useState(false); // ответ уже был, пусть и неудачный
   const timer = useRef(0);
   const here = useRef(true);
   const look = useCallback((ask: () => Promise<Setup>) => {
@@ -17,7 +18,7 @@ export function useSetup(on = true): { setup: Setup | null; run: (what: SetupWor
       if (!here.current) return;
       setSetup(s);
       if (s.work) timer.current = window.setTimeout(() => look(api.setup), 500);
-    }, (e) => toast(errorText(e), { tone: "error" }));
+    }, (e) => toast(errorText(e), { tone: "error" })).finally(() => here.current && setAsked(true));
   }, []);
   useEffect(() => {
     here.current = true;
@@ -27,7 +28,7 @@ export function useSetup(on = true): { setup: Setup | null; run: (what: SetupWor
       clearTimeout(timer.current);
     };
   }, [on, look]);
-  return { setup, run: (what) => look(() => api.startSetup(what)), stop: () => look(api.stopSetup) };
+  return { setup, asked, run: (what) => look(() => api.startSetup(what)), stop: () => look(api.stopSetup) };
 }
 
 export function Loading({ work, onStop }: { work: SetupWork; onStop: () => void }) {

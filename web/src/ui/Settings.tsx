@@ -9,8 +9,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   return <section className="setting"><h3>{title}</h3>{children}</section>;
 }
 
-function Listening({ status, onChange }: { status: Status; onChange: () => void }) {
-  const { setup, run, stop } = useSetup();
+function Listening({ status, supplies: { setup, run, stop }, onChange }: { status: Status; supplies: ReturnType<typeof useSetup>; onChange: () => void }) {
   const [checked, setChecked] = useState(false);
   const { asr } = status;
   const gpu = setup?.gpu;
@@ -38,8 +37,10 @@ function Listening({ status, onChange }: { status: Status; onChange: () => void 
 
 export function SettingsDialog({ status, updates, look, onChange, onUpdate, onHistory, onClose }: { status: Status; updates: Updates | null; look: () => void; onChange: () => void; onUpdate: () => void; onHistory: () => void; onClose: () => void }) {
   const [asked, setAsked] = useState(false);
+  const supplies = useSetup();
   const phase = updates?.phase.kind;
   const set = (change: { channel?: Channel; check?: boolean }) => void desktop!.settings(change).then(look);
+  if (!supplies.asked) return null; // окно появляется сразу целым и не скачет под рукой
   return (
     <Dialog title="Настройки" onClose={onClose}>
       {desktop && updates && (
@@ -63,7 +64,7 @@ export function SettingsDialog({ status, updates, look, onChange, onUpdate, onHi
           )}
         </Block>
       )}
-      <Listening status={status} onChange={onChange} />
+      <Listening status={status} supplies={supplies} onChange={onChange} />
       <Block title="Где лежат презентации">
         <p className="muted path">{status.home}</p>
         <p className="muted small">Здесь же записи песен, картинки, прежние версии и модель. Обновление и удаление программы эту папку не трогают.</p>

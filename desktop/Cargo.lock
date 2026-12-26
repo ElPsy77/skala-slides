@@ -3077,6 +3077,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "skala-sign"
+version = "1.2.0"
+dependencies = [
+ "base64 0.23.1",
+ "minisign",
+ "serde_json",
+ "skala-core",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

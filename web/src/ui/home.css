@@ -45,7 +45,8 @@
 .notes { display: grid; gap: 6px; }
 .notes .item { position: relative; padding-left: 16px; }
 .notes .item::before { content: ""; position: absolute; top: 0.62em; left: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--sand); }
-.releases li { align-items: flex-start; }
+.releases li { align-items: flex-start; padding: 14px 0; }
+.releases li + li { border-top: 1px solid var(--line); }
 .releases .version { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; }
 .releases .mark { padding: 1px 8px; border-radius: 10px; background: var(--raised); color: var(--muted); font-size: 12px; line-height: 18px; }
 .releases .mark.now { background: var(--sand); color: var(--night); }
