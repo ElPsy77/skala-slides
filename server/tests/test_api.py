@@ -1,0 +1,322 @@
+import io
+import json
+import time
+import zipfile
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from pptx import Presentation
+
+from audio_samples import write_audio
+from skala import fonts
+from skala.app import create_app
+from skala.asr.engine import NoVoice
+from skala.config import RESOURCES, Paths
+from skala.links import LinkError
+from test_pptx import deck
+
+
+class FakeEngine:
+    def __init__(self):
+        self.calls = []
+        self.fail = None
+
+    def status(self):
+        return {"ready": True, "device": "cpu", "canSeparate": True}
+
+    def transcribe(self, path, language, separate, report, cancelled):
+        self.calls.append((path.suffix, language, separate))
+        if self.fail:
+            raise self.fail
+        report("listen", 0.5)
+        return {"words": [{"w": "Свят", "s": 0.1, "e": 0.5, "p": 0.9}], "duration": 1.0}
+
+
+@pytest.fixture
+def web(tmp_path):
+    d = tmp_path / "dist"
+    (d / "assets").mkdir(parents=True)
+    (d / "index.html").write_text("<!doctype html><title>Скала</title>", encoding="utf-8")
+    (d / "assets" / "app-abc.js").write_text("1", encoding="utf-8")
+    return d
+
+
+@pytest.fixture(autouse=True)
+def few_fonts(monkeypatch):
+    """Полный обход шрифтов Windows проверяется отдельно в test_fonts."""
+    monkeypatch.setattr(fonts, "_registry_files", lambda: [RESOURCES / "fonts" / "Oswald-Bold.ttf"])
+
+
+@pytest.fixture
+def engine():
+    return FakeEngine()
+
+
+@pytest.fixture
+def paths(tmp_path):
+    p = Paths(tmp_path / "home")
+    p.ensure()
+    return p
+
+
+@pytest.fixture
+def api(paths, engine, web):
+    def fetch(url, write, *, progress=None, **_):
+        if "bad" in url:
+            raise LinkError("Файл по этой ссылке не найден.")
+        write(write_audio(paths.home, "mp3").read_bytes())
+        return "Песня.mp3"
+
+    return TestClient(create_app(paths, engine=engine, fetch=fetch, web_dist=web), base_url="http://127.0.0.1:8765")
+
+
+def wait(api, job):
+    for _ in range(200):
+        j = api.get(f"/api/jobs/{job['id']}").json()
+        if j["status"] not in ("queued", "running"):
+            return j
+        time.sleep(0.02)
+    raise AssertionError("задание не закончилось")
+
+
+# --- презентации ------------------------------------------------------------
+def test_project_life(api):
+    p = api.post("/api/projects", json={"title": "Воскресенье", "songs": []}).json()
+    assert p["rev"] == 1
+    saved = api.put(f"/api/projects/{p['id']}?rev=1", json={**p, "title": "Пасха"}).json()
+    assert saved["rev"] == 2
+    assert [x["title"] for x in api.get("/api/projects").json()] == ["Пасха"]
+
+    stale = api.put(f"/api/projects/{p['id']}?rev=1", json={**p, "title": "Старое"})
+    assert stale.status_code == 409 and stale.json()["current"]["title"] == "Пасха"
+
+    copy = api.post(f"/api/projects/{p['id']}/duplicate").json()
+    assert copy["id"] != p["id"] and "копия" in copy["title"]
+
+    assert api.delete(f"/api/projects/{p['id']}").status_code == 204
+    assert api.get(f"/api/projects/{p['id']}").status_code == 404
+    assert api.post(f"/api/projects/{p['id']}/restore").json()["title"] == "Пасха"
+
+
+def test_versions_can_be_read_back(api):
+    p = api.post("/api/projects", json={"title": "Первая"}).json()
+    api.put(f"/api/projects/{p['id']}?rev=1", json={**p, "title": "Вторая"})
+    v = api.get(f"/api/projects/{p['id']}/versions").json()
+    assert len(v) == 1
+    assert api.get(f"/api/projects/{p['id']}/versions/{v[0]['name']}").json()["title"] == "Первая"
+
+
+# --- защита -----------------------------------------------------------------
+def test_other_sites_cannot_reach_the_program(api):
+    body = {"title": "x"}
+    assert api.get("/api/projects", headers={"Host": "evil.example"}).status_code == 403
+    assert api.post("/api/projects", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert api.post("/api/projects", json=body, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert api.post("/api/projects", json=body, headers={"Origin": "http://127.0.0.1:8765"}).status_code == 201
+    assert "access-control-allow-origin" not in api.get("/api/projects").headers
+
+
+def test_two_quick_saves_from_one_tab_both_count(api):
+    p = api.post("/api/projects", json={"title": "Утро", "songs": []}).json()
+    url = f"/api/projects/{p['id']}?rev=1&by=tab-1"
+    assert api.put(url + "&turn=1", json={**p, "title": "Раз"}).json()["rev"] == 2
+    assert api.put(url + "&turn=2", json={**p, "title": "Два"}).json()["rev"] == 3
+    assert api.put(f"/api/projects/{p['id']}?rev=1&by=tab-2&turn=1", json=p).status_code == 409
+    assert api.get(f"/api/projects/{p['id']}").json()["title"] == "Два"
+
+
+# --- аудио ------------------------------------------------------------------
+@pytest.mark.parametrize("fmt", ["mp3", "wav", "wma"])
+def test_audio_is_uploaded_and_played(api, tmp_path, fmt):
+    f = write_audio(tmp_path, fmt)
+    r = api.post("/api/audio", files={"file": (f"Песня.{fmt}", f.read_bytes())})
+    assert r.status_code == 201, r.text
+    meta = r.json()
+    assert meta["name"] == f"Песня.{fmt}" and meta["duration"] > 0.5
+    assert max(api.get(f"/api/audio/{meta['id']}/peaks").json()) == 1.0
+    part = api.get(f"/api/audio/{meta['id']}/file", headers={"Range": "bytes=0-99"})
+    assert part.status_code == 206 and len(part.content) == 100
+    assert part.headers["content-type"].startswith("audio/")
+
+
+def test_not_audio_is_explained(api):
+    r = api.post("/api/audio", files={"file": ("письмо.docx", b"hello")})
+    assert r.status_code == 400 and "MP3" in r.json()["error"]
+
+
+def test_audio_by_link(api):
+    j = wait(api, api.post("/api/audio/link", json={"url": "https://site.example/a.mp3"}).json())
+    assert j["status"] == "done" and j["result"]["name"] == "Песня.mp3"
+    bad = wait(api, api.post("/api/audio/link", json={"url": "https://site.example/bad"}).json())
+    assert bad["status"] == "error" and "не найден" in bad["error"]
+
+
+def test_closed_services_are_refused_at_once(api):
+    r = api.post("/api/audio/link", json={"url": "https://youtu.be/abc"})
+    assert r.status_code == 400 and "YouTube" in r.json()["error"]
+
+
+# --- распознавание ----------------------------------------------------------
+def upload(api, tmp_path):
+    return api.post("/api/audio", files={"file": ("a.wav", write_audio(tmp_path, "wav").read_bytes())}).json()
+
+
+def test_transcription_runs_as_a_job(api, engine, tmp_path):
+    a = upload(api, tmp_path)
+    j = wait(api, api.post("/api/transcribe", json={"audio": a["id"], "language": "kk", "separate": True}).json())
+    assert j["status"] == "done" and j["result"]["words"][0]["w"] == "Свят"
+    assert engine.calls == [(".wav", "kk", True)]
+
+
+def test_no_voice_is_reported_in_words(api, engine, tmp_path):
+    engine.fail = NoVoice()
+    a = upload(api, tmp_path)
+    j = wait(api, api.post("/api/transcribe", json={"audio": a["id"]}).json())
+    assert j["status"] == "error" and "минусовка" in j["error"]
+
+
+def test_unknown_audio_and_jobs(api):
+    assert api.post("/api/transcribe", json={"audio": "0" * 24}).status_code == 404
+    assert api.get("/api/audio/" + "0" * 24).status_code == 404
+    assert api.get("/api/jobs/нет").status_code == 404
+
+
+# --- картинки ---------------------------------------------------------------
+def picture(size=(5000, 2500), fmt="PNG", **kw):
+    b = io.BytesIO()
+    Image.new("RGB", size, "#804020").save(b, fmt, **kw)
+    return b.getvalue()
+
+
+def test_background_picture_is_kept_and_reduced(api):
+    a = api.post("/api/assets", files={"file": ("фон.png", picture())}).json()
+    assert (a["width"], a["height"]) == (3840, 1920)
+    got = api.get(f"/api/assets/{a['id']}")
+    assert got.headers["content-type"] in ("image/jpeg", "image/png")
+    assert Image.open(io.BytesIO(got.content)).size == (3840, 1920)
+
+
+def test_phone_photo_is_turned_the_right_way(api):
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    a = api.post("/api/assets", files={"file": ("фото.jpg", picture((400, 200), "JPEG", exif=exif))}).json()
+    assert (a["width"], a["height"]) == (200, 400)
+
+
+def test_not_a_picture(api):
+    r = api.post("/api/assets", files={"file": ("a.png", b"nope")})
+    assert r.status_code == 400 and "JPG" in r.json()["error"]
+
+
+# --- экспорт и импорт ---------------------------------------------------------
+def test_export_downloads_a_presentation(api):
+    r = api.post("/api/export/pptx", json=deck(title="Воскресенье: 1/2"))
+    assert r.status_code == 200
+    assert r.headers["content-disposition"].endswith("filename*=UTF-8''%D0%92%D0%BE%D1%81%D0%BA%D1%80%D0%B5%D1%81%D0%B5%D0%BD%D1%8C%D0%B5%201%202.pptx")
+    assert len(Presentation(io.BytesIO(r.content)).slides) == 4
+
+
+def test_presentation_comes_back(api):
+    data = api.post("/api/export/pptx", json=deck()).content
+    r = api.post("/api/import", files={"file": ("a.pptx", data)}).json()
+    assert r["kind"] == "pptx" and r["project"]["title"] == "Воскресенье" and len(r["slides"]) == 4
+
+
+def test_project_file_travels_with_its_pictures(api, paths, engine, web, tmp_path):
+    a = api.post("/api/assets", files={"file": ("фон.png", picture((640, 360)))}).json()
+    p = api.post("/api/projects", json={"title": "Пасха", "style": {"background": {"image": a["id"]}}}).json()
+    r = api.get(f"/api/projects/{p['id']}/file")
+    assert "%D0%9F%D0%B0%D1%81%D1%85%D0%B0.skala" in r.headers["content-disposition"]
+
+    other = Paths(tmp_path / "other")
+    other.ensure()
+    second = TestClient(create_app(other, engine=engine, web_dist=web), base_url="http://127.0.0.1:8765")
+    got = second.post("/api/import", files={"file": ("Пасха.skala", r.content)}).json()
+    assert got["kind"] == "project" and got["project"]["title"] == "Пасха"
+    assert second.get(f"/api/assets/{a['id']}").status_code == 200
+
+
+def test_plain_json_project_is_accepted(api):
+    r = api.post("/api/import", files={"file": ("a.json", json.dumps({"format": "skala-slides", "title": "Я"}).encode())})
+    assert r.json()["project"]["title"] == "Я"
+
+
+@pytest.mark.parametrize("name, data", [("a.pptx", b"x"), ("a.skala", b"x"), ("a.json", b"{"), ("a.json", b"[1]"), ("a.txt", b"x")])
+def test_broken_import_is_explained(api, name, data):
+    r = api.post("/api/import", files={"file": (name, data)})
+    assert r.status_code == 400 and len(r.json()["error"]) > 20
+
+
+def test_archive_cannot_write_outside(api, paths):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("project.json", json.dumps({"format": "skala-slides", "title": "Х"}))
+        z.writestr("assets/../../evil.png", picture((10, 10)))
+        z.writestr("assets/evil.exe", b"MZ")
+    assert api.post("/api/import", files={"file": ("a.skala", b.getvalue())}).status_code == 200
+    assert not list(paths.home.parent.rglob("evil*"))
+
+
+# --- шрифты и страницы --------------------------------------------------------
+def test_fonts_know_kazakh(api):
+    f = {x["family"]: x for x in api.get("/api/fonts").json()}
+    assert f["Montserrat"]["bundled"] and f["Montserrat"]["kazakh"]
+    assert "Arial" in f and f["Arial"]["kazakh"]
+    r = api.get("/api/fonts/files", params={"family": "Montserrat"})
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert sorted(names) == ["Montserrat-Bold.ttf", "Montserrat-OFL.txt", "Montserrat-Regular.ttf"]
+    assert api.get("/api/fonts/files", params={"family": "../x"}).status_code == 404
+
+
+def test_page_and_resources(api, paths):
+    (paths.home / "secret.json").write_text("{}")
+    r = api.get("/")
+    assert "Скала" in r.text and "default-src 'self'" in r.headers["content-security-policy"]
+    assert "no-cache" in r.headers["cache-control"]
+    assert "Скала" in api.get("/show/abc").text
+    assert "immutable" in api.get("/assets/app-abc.js").headers["cache-control"]
+    assert api.get("/resources/brand/wordmark-milk.svg").headers["content-type"].startswith("image/svg+xml")
+    assert api.get("/resources/fonts/Montserrat-Bold.woff2").status_code == 200
+    assert api.get("/resources/fonts/PTSerif-Bold.ttf").headers["content-type"] == "font/ttf"
+    assert api.get("/api/unknown").status_code == 404
+    assert api.get("/assets/%2e%2e/%2e%2e/home/secret.json").status_code == 404
+    assert api.get("/resources/%2e%2e/config.py").status_code == 404
+    assert api.get("/assets/old-build.js").status_code == 404
+
+
+def test_status(api):
+    s = api.get("/api/status").json()
+    assert s["app"] == "skala-slides" and s["asr"]["ready"] is True
+
+
+def test_status_does_not_wait_for_the_graphics_card(paths, web):
+    """Проверка видеокарты идёт секунды; страница открывается сразу."""
+
+    class Slow(FakeEngine):
+        def status(self):
+            time.sleep(1.5)
+            return super().status()
+
+    started = time.time()
+    api = TestClient(create_app(paths, engine=Slow(), web_dist=web), base_url="http://127.0.0.1:8765")
+    assert api.get("/api/status").json()["asr"] is None
+    assert time.time() - started < 1
+    time.sleep(1.6)
+    assert api.get("/api/status").json()["asr"]["ready"] is True
+
+
+def test_quit_button_stops_the_program(paths, engine, web):
+    asked = []
+    c = TestClient(create_app(paths, engine=engine, web_dist=web, on_quit=lambda: asked.append(1)), base_url="http://127.0.0.1:8765")
+    assert c.post("/api/quit", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert asked == []
+    assert c.post("/api/quit").status_code == 202
+    assert asked == [1]
+
+
+def test_program_knows_when_it_was_last_used(api):
+    before = api.app.state.last_seen
+    time.sleep(0.02)
+    api.get("/api/projects")
+    assert api.app.state.last_seen > before and api.app.state.jobs.busy is False

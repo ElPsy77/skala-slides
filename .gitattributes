@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+# Командные файлы Windows хранятся как есть: им нужны CRLF, а файлам PowerShell ещё и метка UTF-8 в начале.
+*.bat -text
+*.ps1 -text
+
+*.png binary
+*.ttf binary
+*.woff2 binary
+
+# Собранный интерфейс создаёт сборка, руками его не правят.
+web/dist/** -text linguist-generated
+web/package-lock.json linguist-generated
