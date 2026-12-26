@@ -3,7 +3,7 @@ name: Программа для Windows
 # Что делает:
 #   ветка main, все проверки прошли   собирает и выпускает пробную версию (Beta)
 #   Run workflow, канал stable        выпускает обычную версию (Stable) из main
-#   ветка desktop, Run workflow       собирает и проверяет, ничего не выпуская
+#   ветки desktop и claude/…          собирает и проверяет, ничего не выпуская; то же по кнопке Run workflow
 #
 # Выпуск включает владелец: создаёт ключ подписи и переменную SKALA_RELEASES=on, см. docs/desktop.md.
 # Без них сборка идёт до конца, а готовый установщик лежит на странице запуска, внизу.
@@ -13,7 +13,7 @@ on:
     types: [completed]
     branches: [main]
   push:
-    branches: [desktop]
+    branches: [desktop, "claude/**"] # в claude/… отправляет работу облачный чат: Windows у него нет, проверяет здесь
   workflow_dispatch:
     inputs:
       channel:
