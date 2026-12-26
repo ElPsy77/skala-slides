@@ -1,4 +1,6 @@
 fn main() {
+    // На новой Windows библиотек Visual C++ нет: запускатель носит нужное в себе. Окну то же самое делает tauri-build.
+    static_vcruntime::metabuild();
     println!("cargo:rerun-if-env-changed=SKALA_VERSION");
     println!("cargo:rerun-if-changed=../icons/icon.ico");
     let version = std::env::var("SKALA_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into());

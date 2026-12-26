@@ -3072,6 +3072,7 @@ version = "1.2.0"
 dependencies = [
  "serde_json",
  "skala-core",
+ "static_vcruntime",
  "tauri-winres",
  "windows",
  "windows-core",
