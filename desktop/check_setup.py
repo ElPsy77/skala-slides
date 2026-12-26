@@ -150,6 +150,9 @@ def main(setup: Path, song: list[str]) -> None:
         root = Path(about["InstallLocation"])
         assert about["DisplayName"] == "Скала" and MENU.exists()
         step(f"установлена версия {about['DisplayVersion']} за {time.time() - started:.0f} с в {root}")
+        # На новой Windows библиотек Visual C++ нет, а на машинах GitHub есть: сама программа их отсутствия здесь не заметит.
+        for exe in (root / "Skala.exe", root / "versions" / about["DisplayVersion"] / "Skala.exe"):
+            assert b"vcruntime140" not in exe.read_bytes().lower(), f"{exe} просит библиотеки Visual C++: на новом компьютере не откроется"
         run("node", str(HERE / "check.mjs"), str(root), *song)
         run(str(setup), "/S")
         assert len(list((root / "versions").iterdir())) == 1
