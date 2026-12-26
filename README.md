@@ -178,7 +178,7 @@ http://127.0.0.1:8765
 
 ## macOS и Linux
 
-Файлы для этих систем есть: `install.sh`, `start.sh`, `update.sh`. **Но на настоящих компьютерах с macOS и Linux программу пока не проверяли**, поэтому работу не обещаем. Если попробуете, [расскажите, что получилось](https://github.com/ElPsy77/skala-slides/issues/new/choose).
+На Ubuntu 26.04 и macOS 26 программа устанавливается, открывается, правильно распознаёт запись и обновляется: это [проверено на серверах GitHub](https://github.com/ElPsy77/skala-slides/actions/workflows/install.yml). **На домашних компьютерах с этими системами, с проектором и вторым экраном её ещё не проверяли.** Если попробуете, [расскажите, что получилось](https://github.com/ElPsy77/skala-slides/issues/new/choose).
 
 Что известно заранее:
 - нужен Python 3.12, 3.13 или 3.14;
@@ -194,6 +194,8 @@ bash install.sh
 ```bash
 bash start.sh
 ```
+
+Обновить программу: `bash update.sh`.
 
 ## Как сделать презентацию
 
