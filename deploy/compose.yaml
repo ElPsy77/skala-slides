@@ -1,0 +1,30 @@
+# Программа и Caddy перед ней. Caddy сам получает сертификат, поэтому адрес сразу открывается по https.
+# Подробная инструкция: docs/hosting.md
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      SKALA_PASSWORD: ${SKALA_PASSWORD:?Впишите пароль в файл deploy/.env}
+      # Снаружи к программе ведёт только Caddy, поэтому его заголовкам можно верить.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - data:/data
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${SKALA_DOMAIN:?Впишите адрес сайта в файл deploy/.env} --to app:8765
+    volumes:
+      - certificates:/data
+
+volumes:
+  data:
+  certificates:

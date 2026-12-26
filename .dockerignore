@@ -1,0 +1,6 @@
+*
+!server/requirements.txt
+!server/requirements-cpu.txt
+!server/skala
+!web/dist
+**/__pycache__
