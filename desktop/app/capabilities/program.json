@@ -1,0 +1,8 @@
+{
+  "identifier": "program",
+  "description": "Страницы своего сервера. Чужой адрес в окне открыться не может, см. window.rs.",
+  "windows": ["main", "hall"],
+  "local": false,
+  "remote": { "urls": ["http://127.0.0.1:*"] },
+  "permissions": ["allow-open-hall", "allow-close-hall", "allow-quit"]
+}

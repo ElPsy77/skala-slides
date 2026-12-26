@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-hall"
+description = "Enables the close_hall command without any pre-configured scope."
+commands.allow = ["close_hall"]
+
+[[permission]]
+identifier = "deny-close-hall"
+description = "Denies the close_hall command without any pre-configured scope."
+commands.deny = ["close_hall"]

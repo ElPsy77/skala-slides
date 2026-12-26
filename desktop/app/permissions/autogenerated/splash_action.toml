@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-splash-action"
+description = "Enables the splash_action command without any pre-configured scope."
+commands.allow = ["splash_action"]
+
+[[permission]]
+identifier = "deny-splash-action"
+description = "Denies the splash_action command without any pre-configured scope."
+commands.deny = ["splash_action"]
