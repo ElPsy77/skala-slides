@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Door, errorText } from "../state/api";
+import { desktop } from "../state/desktop";
 import { toast } from "../state/toasts";
 import { Button, Dialog } from "./bits";
 
@@ -18,7 +19,7 @@ export function PhoneDialog({ onClose }: { onClose: () => void }) {
           <img src={door.qr} alt="QR-код для входа с телефона" />
           <div>
             <p>Наведите камеру телефона на код и откройте ссылку.</p>
-            <p className="muted small">Телефон и компьютер должны быть в одной сети. Если Windows спросит про доступ для Python, разрешите его.</p>
+            <p className="muted small">Телефон и компьютер должны быть в одной сети. Если Windows спросит про доступ для {desktop ? "«Скалы»" : "Python"}, разрешите его.</p>
             <p className="muted small">Вход открыт, пока вы его не закроете или не завершите программу.</p>
           </div>
         </div>

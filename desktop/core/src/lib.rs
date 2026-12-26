@@ -15,6 +15,13 @@ pub use semver::Version;
 /// Имя программы для Windows: по нему панель задач понимает, что ярлык и окно одно и то же.
 pub const APP_ID: &str = "ElPsy77.SkalaSlides";
 
+/// Какие презентации умеет читать эта версия: число `version` в файле презентации (web/src/core/project.ts).
+/// Отсюда его берёт и desktop/build.py.
+pub const DATA_FORMAT: u32 = 1;
+
+/// Номер запускателя. Увеличьте, если меняли папку launcher: тогда обновление заменит и сам Skala.exe.
+pub const LAUNCHER: u32 = 1;
+
 /// Что пошло не так. Текст показывается человеку как есть.
 #[derive(Debug)]
 pub enum Trouble {
@@ -23,6 +30,8 @@ pub enum Trouble {
     Internet(String),
     Space { need: u64, free: u64 },
     Disk(io::Error),
+    /// Версия не прочитает нынешние презентации.
+    Data,
     Stopped,
 }
 
@@ -34,6 +43,7 @@ impl fmt::Display for Trouble {
             Trouble::Internet(why) => write!(f, "Не получилось скачать. Проверьте интернет и попробуйте ещё раз. ({why})"),
             Trouble::Space { need, free } => write!(f, "На диске мало места: нужно {} МБ, а свободно {} МБ.", need / 1_000_000, free / 1_000_000),
             Trouble::Disk(e) => write!(f, "Не получилось записать файлы на диск: {e}"),
+            Trouble::Data => f.write_str("Эта версия слишком старая: она не прочитает ваши нынешние презентации."),
             Trouble::Stopped => f.write_str("Остановлено."),
         }
     }

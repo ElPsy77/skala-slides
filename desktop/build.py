@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 OUT = Path(os.environ.get("SKALA_OUT") or Path.home() / "SkalaSlides" / "build" / "out")
 VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "server" / "skala" / "__init__.py").read_text(encoding="utf-8"))[1]
-DATA_FORMAT = 1  # какие презентации умеет читать эта версия: число version в файле презентации
+DATA_FORMAT = int(re.search(r"DATA_FORMAT: u32 = (\d+)", (DESKTOP / "core" / "src" / "lib.rs").read_text(encoding="utf-8"))[1])
 FOLDER = OUT / "versions" / VERSION
 ARCHIVE = OUT / f"Skala-{VERSION}-x64.zip"
 

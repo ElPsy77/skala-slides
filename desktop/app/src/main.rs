@@ -1,27 +1,45 @@
-//! Окно «Скалы»: поднимает сервер, показывает его страницы, выводит слайды на проектор.
+//! Окно «Скалы»: поднимает сервер, показывает его страницы, выводит слайды на проектор, обновляется.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hall;
 mod log;
+mod save;
 mod server;
+mod settings;
+mod taskbar;
+mod trouble;
+mod updates;
 mod window;
 
 use std::{
-    path::PathBuf,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU16, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use skala_core::{
+    Version,
+    feed::Channel,
+    state::{Event, State as Versions},
+    win::{self, Only, Signal},
+};
+use tauri::{AppHandle, Manager, State, WindowEvent, ipc::Request};
 
-use server::{Server, Trouble};
+use server::Server;
+use settings::Settings;
+use trouble::Trouble;
+use updates::{Answer, Updates};
 
-/// Что показывает страница запуска. Кнопка: имя действия и надпись.
+type Actions = &'static [(&'static str, &'static str)];
+
+/// Что показывает страница запуска. Действие: имя и надпись на кнопке.
 #[derive(Clone, Default, Serialize)]
 struct Splash {
     title: String,
@@ -32,9 +50,17 @@ struct Splash {
 pub struct Shell {
     pub home: PathBuf,
     pub port: Arc<AtomicU16>,
+    pub settings: Mutex<Settings>,
+    pub updates: Updates,
+    /// Последний файл, который человек сохранил.
+    pub saved: Mutex<Option<PathBuf>>,
     server: Mutex<Option<Server>>,
     splash: Mutex<Splash>,
+    /// Сигнал, которого ждёт запускатель, пока версия на испытании.
+    trial: Mutex<Option<String>>,
     leaving: AtomicBool,
+    /// Страница услышала просьбу закрыться и занимается этим сама.
+    heard: AtomicBool,
 }
 
 impl Shell {
@@ -46,11 +72,22 @@ impl Shell {
         log::write(&self.home, text);
     }
 
-    fn say(&self, title: &str, text: &str, actions: &[(&'static str, &'static str)]) {
+    fn say(&self, title: &str, text: &str, actions: Actions) {
         *self.splash.lock().unwrap() = Splash { title: title.into(), text: text.into(), actions: actions.into() };
+    }
+
+    /// Версия на испытании не разговаривает с человеком: она объясняет запускателю, что не так, и уступает место прежней.
+    fn give_up_trial(&self, why: &str) {
+        if self.trial.lock().unwrap().is_some() {
+            if let Some(root) = &self.updates.root {
+                let _ = fs::write(root.join("why.txt"), why);
+            }
+            std::process::exit(3);
+        }
     }
 }
 
+// --- страница запуска ------------------------------------------------------------
 #[tauri::command]
 fn splash(shell: State<'_, Shell>) -> Splash {
     shell.splash.lock().unwrap().clone()
@@ -59,9 +96,68 @@ fn splash(shell: State<'_, Shell>) -> Splash {
 #[tauri::command]
 fn splash_action(app: AppHandle, name: String) {
     match name.as_str() {
-        "retry" => begin(&app),
-        _ => leave(&app),
+        "retry" => begin(&app, false),
+        "take" => begin(&app, true),
+        "log" => open(&app.state::<Shell>().home.join("logs")),
+        _ => leave(&app, None),
     }
+}
+
+// --- программа ----------------------------------------------------------------------
+#[derive(Serialize)]
+struct About {
+    version: Version,
+    installed: bool,
+    news: Option<Event>,
+}
+
+#[tauri::command]
+fn about(shell: State<'_, Shell>) -> About {
+    About { version: updates::version(), installed: shell.updates.root.is_some(), news: shell.updates.news() }
+}
+
+/// Главная страница открылась и прочитала презентации. Если версия на испытании, теперь она рабочая.
+#[tauri::command]
+async fn ready(app: AppHandle) {
+    let shell = app.state::<Shell>();
+    let Some(name) = shell.trial.lock().unwrap().take() else { return };
+    Signal::send(&name);
+    shell.log("новая версия работает");
+    // Запускатель записывает это на диск. Ждём его, чтобы страница сразу узнала новость.
+    let started = Instant::now();
+    while shell.updates.root.as_deref().is_some_and(|r| Versions::load(r).pending.is_some()) && started.elapsed() < Duration::from_secs(5) {
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[tauri::command]
+fn news_seen(shell: State<'_, Shell>) {
+    shell.updates.news_seen();
+}
+
+#[tauri::command]
+fn closing(shell: State<'_, Shell>) {
+    shell.heard.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    leave(&app, None);
+}
+
+/// Новый движок для видеокарты подхватывается только при запуске сервера.
+#[tauri::command]
+fn restart_server(app: AppHandle) {
+    let shell = app.state::<Shell>();
+    shell.say("", "Перезапускаю программу…", &[]);
+    window::splash(&app);
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Some(mut s) = app.state::<Shell>().server.lock().unwrap().take() {
+            s.stop();
+        }
+        begin(&app, false);
+    });
 }
 
 #[tauri::command]
@@ -75,50 +171,214 @@ async fn close_hall(app: AppHandle) {
 }
 
 #[tauri::command]
-fn quit(app: AppHandle) {
-    leave(&app);
+async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+    save::save(&app, &request)
 }
 
+#[tauri::command]
+fn show_saved(app: AppHandle) {
+    save::show(&app);
+}
+
+fn open(folder: &Path) {
+    let _ = Command::new("explorer.exe").arg(folder).spawn();
+}
+
+/// Только известные папки: страница называет их по имени, а не по пути.
+#[tauri::command]
+fn open_folder(shell: State<'_, Shell>, name: String) {
+    match (name.as_str(), &shell.updates.root) {
+        ("data", _) => open(&shell.home),
+        ("logs", _) => open(&shell.home.join("logs")),
+        ("program", Some(root)) => open(&root.join("versions").join(updates::version().to_string())),
+        _ => {}
+    }
+}
+
+#[tauri::command]
+fn zoom(app: AppHandle, step: i32) -> f64 {
+    let shell = app.state::<Shell>();
+    let mut s = shell.settings.lock().unwrap();
+    s.zoom = if step == 0 { 1.0 } else { (s.zoom + 0.1 * f64::from(step.signum())).clamp(0.6, 2.0) };
+    if let Some(w) = app.get_webview_window(window::LABEL) {
+        let _ = w.set_zoom(s.zoom);
+    }
+    s.save(&shell.home);
+    s.zoom
+}
+
+#[tauri::command]
+fn settings(shell: State<'_, Shell>, channel: Option<Channel>, check: Option<bool>) -> Answer {
+    {
+        let mut s = shell.settings.lock().unwrap();
+        s.channel = channel.unwrap_or(s.channel);
+        s.check = check.unwrap_or(s.check);
+        s.save(&shell.home);
+    }
+    updates(shell)
+}
+
+// --- обновления -----------------------------------------------------------------------
+#[tauri::command]
+fn updates(shell: State<'_, Shell>) -> Answer {
+    shell.updates.answer(&shell.settings.lock().unwrap().clone())
+}
+
+/// Отвечает, когда список версий прочитан или стало ясно, что это не получится.
+#[tauri::command]
+async fn updates_check(app: AppHandle, asked: bool) {
+    let shell = app.state::<Shell>();
+    let wanted = asked || shell.settings.lock().unwrap().check;
+    if wanted {
+        shell.updates.look(asked);
+    }
+}
+
+#[tauri::command]
+fn updates_get(app: AppHandle, version: Version) {
+    if !app.state::<Shell>().updates.claim(&version) {
+        return;
+    }
+    thread::spawn(move || {
+        let shell = app.state::<Shell>();
+        shell.log(&format!("готовлю версию {version}"));
+        shell.updates.get(&version);
+    });
+}
+
+#[tauri::command]
+fn updates_stop(shell: State<'_, Shell>) {
+    shell.updates.stop();
+}
+
+#[tauri::command]
+fn updates_remove(shell: State<'_, Shell>, version: Version) -> Result<(), String> {
+    shell.updates.remove(&version).map_err(|e| e.to_string())
+}
+
+/// Страница уже сохранила правки. Отсюда программа закрывается, а запускатель открывает другую версию.
+#[tauri::command]
+async fn updates_apply(app: AppHandle, version: Version) -> Result<(), String> {
+    let shell = app.state::<Shell>();
+    shell.updates.schedule(&version).map_err(|e| e.to_string())?;
+    shell.log(&format!("перехожу на версию {version}"));
+    leave(&app, Some(version));
+    Ok(())
+}
+
+// --- запуск и закрытие --------------------------------------------------------------------
 /// Поднимает сервер и, когда он ответит, открывает его страницу.
-fn begin(app: &AppHandle) {
+/// `take`: программа открыта в браузере, и человек согласился закрыть ту копию.
+fn begin(app: &AppHandle, take: bool) {
     let app = app.clone();
     thread::spawn(move || {
         let shell = app.state::<Shell>();
         shell.say("", "Открываю программу…", &[]);
+        if let Some(found) = server::find(&shell.home) {
+            if !take {
+                shell.log(&format!("уже открыта версия {} на порту {}", found.version, found.port));
+                let text = format!("Это версия {}, её запустили файлом start. Чтобы продолжить в этом окне, ту копию нужно закрыть. Презентации сохранены, а вкладка в браузере ещё пригодится: в ней всё останется на месте.", found.version);
+                return shell.say("Скала уже открыта в браузере", &text, &[("take", "Закрыть её и продолжить здесь"), ("quit", "Не открывать")]);
+            }
+            shell.say("", "Закрываю программу в браузере…", &[]);
+            if !server::ask_to_quit(&shell.home, found.port) {
+                return shell.say("Программа в браузере не закрылась", "Закройте её сами: на её главной странице меню «⋯», «Завершить работу».", &[("take", "Попробовать снова"), ("quit", "Закрыть")]);
+            }
+        }
+        let slow = app.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(8));
+            let shell = slow.state::<Shell>();
+            if shell.port() == 0 && shell.splash.lock().unwrap().actions.is_empty() {
+                shell.say("", "Открываю программу…\nПервый запуск бывает долгим: Windows проверяет новые файлы.", &[]);
+            }
+        });
         match Server::start(&shell.home) {
             Ok(server) => {
                 let port = server.found.port;
                 shell.log(&format!("сервер {} отвечает на порту {port}", server.found.version));
                 shell.port.store(port, Ordering::Relaxed);
                 *shell.server.lock().unwrap() = Some(server);
-                if let Some(w) = app.get_webview_window(window::LABEL) {
-                    // Замена, а не переход: «назад» не должно возвращать на страницу запуска.
-                    let _ = w.eval(format!("location.replace('http://127.0.0.1:{port}/')"));
-                }
+                window::enter(&app, port);
+                watch(&app);
             }
-            Err(t) => {
-                shell.log(&format!("сервер не запустился: {t:?}"));
-                let text = match t {
-                    Trouble::Files(path) => format!("Нет файла {}", path.display()),
-                    Trouble::Stopped(code, text) => format!("{code}: {text}"),
-                    Trouble::Silent => "Программа не ответила".into(),
-                    Trouble::Refused(e) => e.to_string(),
-                };
-                shell.say("Программа не запустилась", &text, &[("retry", "Попробовать снова"), ("quit", "Закрыть")]);
-            }
+            Err(t) => fail(&app, &t),
+        }
+    });
+}
+
+fn fail(app: &AppHandle, t: &Trouble) {
+    let shell = app.state::<Shell>();
+    shell.log(&format!("сервер не запустился: {t:?}"));
+    let (title, text) = t.story();
+    shell.give_up_trial(&title.to_lowercase());
+    shell.say(title, &text, &[("retry", "Попробовать снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")]);
+}
+
+/// Следит, жив ли сервер. Сам его по кругу не перезапускает: причина от этого не исчезнет.
+fn watch(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let shell = app.state::<Shell>();
+        loop {
+            thread::sleep(Duration::from_millis(500));
+            let mut server = shell.server.lock().unwrap();
+            let Some(s) = server.as_mut() else { return }; // остановили мы сами
+            let Some(code) = s.exited() else { continue };
+            *server = None;
+            drop(server);
+            shell.port.store(0, Ordering::Relaxed);
+            shell.log(&format!("сервер закрылся сам, код {code:#x}"));
+            shell.give_up_trial("программа остановилась сразу после запуска");
+            hall::close(&app);
+            let (title, text) = match (code, Trouble::Stopped(code, String::new()).story()) {
+                (0, _) => ("Программу закрыли", "Её завершили в другом окне. Презентации сохранены."),
+                (_, ("Не хватает оперативной памяти", _)) => ("Не хватило оперативной памяти", "Программа остановилась. Закройте лишние программы и откройте её снова: правки сохранены."),
+                _ => ("Программа неожиданно остановилась", "Правки сохранены: откройте её снова и продолжайте с того же места."),
+            };
+            shell.say(title, text, &[("retry", "Открыть снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")]);
+            return window::splash(&app);
+        }
+    });
+}
+
+/// Человек закрывает окно. Страница сохраняет правки и спрашивает, если идёт показ. Не отвечает: закрываем сами.
+fn close(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let Some(w) = app.get_webview_window(window::LABEL) else { return leave(app, None) };
+    if shell.port() == 0 {
+        return leave(app, None);
+    }
+    shell.heard.store(false, Ordering::Relaxed);
+    let _ = w.eval("window.skalaClose?.()");
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(2));
+        if !app.state::<Shell>().heard.load(Ordering::Relaxed) {
+            leave(&app, None);
         }
     });
 }
 
 /// Закрывает программу: окна исчезают сразу, сервер останавливается следом.
-fn leave(app: &AppHandle) {
+fn leave(app: &AppHandle, next: Option<Version>) {
     let shell = app.state::<Shell>();
     if shell.leaving.swap(true, Ordering::Relaxed) {
         return;
     }
     hall::close(app);
     if let Some(w) = app.get_webview_window(window::LABEL) {
-        let _ = w.hide();
+        if let Some(place) = window::place(&w) {
+            let mut s = shell.settings.lock().unwrap();
+            s.place = Some(place);
+            s.save(&shell.home);
+        }
+        if next.is_none() {
+            let _ = w.hide();
+        } else {
+            shell.say("", "Меняю версию программы…", &[]);
+            window::splash(app);
+        }
     }
     let app = app.clone();
     thread::spawn(move || {
@@ -126,35 +386,86 @@ fn leave(app: &AppHandle) {
         if let Some(mut s) = shell.server.lock().unwrap().take() {
             s.stop();
         }
+        shell.updates.refresh_launcher();
+        if next.is_some()
+            && let Err(e) = shell.updates.hand_over()
+        {
+            shell.log(&format!("запускатель не открылся: {e}"));
+            win::tell("Новая версия готова, но не открылась сама. Откройте «Скалу» ярлыком.");
+        }
         shell.log("программа закрыта");
         app.exit(0);
     });
 }
 
+/// Папка установки. Нас запустили мимо запускателя: пусть он и решает, какую версию открыть.
+fn root() -> Option<PathBuf> {
+    if let Some(root) = env::var_os("SKALA_ROOT").map(PathBuf::from).filter(|r| r.is_dir()) {
+        return Some(root);
+    }
+    let exe = env::current_exe().ok()?;
+    let versions = exe.parent()?.parent().filter(|p| p.file_name().is_some_and(|n| n == "versions"))?;
+    let launcher = versions.parent()?.join("Skala.exe");
+    if launcher.is_file() && Command::new(launcher).args(env::args().skip(1)).spawn().is_ok() {
+        std::process::exit(0);
+    }
+    None
+}
+
 fn main() {
+    let (root, home) = (root(), server::home());
+    let leave_now = env::args().any(|a| a == "--quit");
+    // Замок держим до конца: по нему запускатель и установщик узнают, что окно открыто.
+    let _open = root.as_deref().filter(|_| !leave_now).map(|r| Only::claim(&format!("skala-window-{}", win::short_name(r))));
     let shell = Shell {
-        home: server::home(),
         port: Arc::new(AtomicU16::new(0)),
+        settings: Mutex::new(Settings::load(&home)),
+        updates: Updates::new(root, &home),
+        saved: Mutex::default(),
         server: Mutex::default(),
-        splash: Mutex::default(),
+        splash: Mutex::new(Splash { text: "Открываю программу…".into(), ..Splash::default() }),
+        trial: Mutex::new(env::var("SKALA_TRIAL").ok()),
         leaving: AtomicBool::new(false),
+        heard: AtomicBool::new(false),
+        home,
     };
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| window::show(app)))
+    let mut context = tauri::generate_context!();
+    if env::var_os("SKALA_HOME").is_some() {
+        // Другая папка данных: другая программа. Копия для проб не должна показывать окно настоящей.
+        context.config_mut().identifier.push_str(&format!(".{}", win::short_name(&shell.home)));
+    }
+    let built = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|a| a == "--quit") { close(app) } else { window::show(app) }
+        }))
         .manage(shell)
-        .invoke_handler(tauri::generate_handler![splash, splash_action, open_hall, close_hall, quit])
-        .setup(|app| {
+        .invoke_handler(tauri::generate_handler![
+            about, close_hall, closing, news_seen, open_folder, open_hall, quit, ready, restart_server, save_file, settings, show_saved, splash, splash_action, updates,
+            updates_apply, updates_check, updates_get, updates_remove, updates_stop, zoom
+        ])
+        .setup(move |app| {
+            if leave_now {
+                std::process::exit(0); // просили закрыть, а закрывать нечего
+            }
             window::open(app.handle())?;
-            begin(app.handle());
+            begin(app.handle(), false);
             Ok(())
         })
         .on_window_event(|w, event| {
-            if w.label() == window::LABEL && let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if w.label() == window::LABEL
+                && let WindowEvent::CloseRequested { api, .. } = event
+            {
                 api.prevent_close();
-                leave(w.app_handle());
+                close(w.app_handle());
             }
         })
-        .build(tauri::generate_context!())
-        .expect("окно не создаётся")
-        .run(|_, event| if let RunEvent::Exit = event { thread::sleep(Duration::ZERO) });
+        .build(context);
+    match built {
+        Ok(app) => app.run(|_, _| {}),
+        Err(e) => {
+            log::write(&server::home(), &format!("окно не создаётся: {e}"));
+            win::tell("Окно программы не открылось. Чаще всего не хватает компонента Microsoft Edge WebView2: установите «Скалу» заново, установщик его добавит. Презентации останутся на месте.");
+            std::process::exit(2);
+        }
+    }
 }

@@ -1,14 +1,17 @@
 //! Главное окно. Открывает только свою страницу запуска и страницы своего сервера.
 
+use std::sync::atomic::Ordering;
+
 use tauri::{
-    AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
     webview::{NewWindowResponse, PermissionKind, PermissionResponse},
-    window::Color,
+    window::{Color, Monitor},
 };
 
-use crate::Shell;
+use crate::{Shell, settings::Place, taskbar};
 
 pub const LABEL: &str = "main";
+const SPLASH: &str = "http://tauri.localhost/index.html";
 
 type Builder<'a> = WebviewWindowBuilder<'a, Wry, AppHandle>;
 
@@ -16,7 +19,7 @@ type Builder<'a> = WebviewWindowBuilder<'a, Wry, AppHandle>;
 fn ours(url: &Url, port: u16) -> bool {
     match url.host_str() {
         Some("tauri.localhost") => true,
-        Some("127.0.0.1") => url.scheme() == "http" && url.port() == Some(port),
+        Some("127.0.0.1") => url.scheme() == "http" && port != 0 && url.port() == Some(port),
         _ => false,
     }
 }
@@ -27,10 +30,11 @@ pub fn common<'a>(builder: Builder<'a>, shell: &Shell) -> Builder<'a> {
     builder
         .theme(Some(Theme::Dark))
         .data_directory(shell.home.join("webview"))
-        .disable_drag_drop_handler()
-        .browser_accelerator_keys(false)
+        .disable_drag_drop_handler() // иначе перетаскивание слайдов и записей до страницы не доходит
+        .browser_accelerator_keys(false) // F5 начинает показ, а не обновляет страницу
         .general_autofill_enabled(false)
-        .on_navigation(move |url| ours(url, port.load(std::sync::atomic::Ordering::Relaxed)))
+        .devtools(cfg!(debug_assertions))
+        .on_navigation(move |url| ours(url, port.load(Ordering::Relaxed)))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_permission_request(|_, kind| match kind {
             PermissionKind::ClipboardRead | PermissionKind::Autoplay | PermissionKind::WindowManagement => PermissionResponse::Allow,
@@ -40,17 +44,48 @@ pub fn common<'a>(builder: Builder<'a>, shell: &Shell) -> Builder<'a> {
 
 pub fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let shell = app.state::<Shell>();
-    common(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into())), &shell)
+    let w = common(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into())), &shell)
         .title("Скала")
         .background_color(Color(26, 20, 18, 255))
         .inner_size(1360.0, 860.0)
         .min_inner_size(760.0, 520.0)
         .prevent_overflow()
         .center()
+        .visible(false)
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(&title);
         })
-        .build()
+        .build()?;
+    if let Some(root) = &shell.updates.root {
+        let _ = taskbar::introduce(&w, root);
+    }
+    if let Some(p) = shell.settings.lock().unwrap().place
+        && w.available_monitors()?.iter().any(|m| on(m, &p))
+    {
+        w.set_position(PhysicalPosition::new(p.x, p.y))?;
+        w.set_size(PhysicalSize::new(p.width, p.height))?;
+        if p.whole {
+            w.maximize()?;
+        }
+    }
+    w.show()?;
+    Ok(w)
+}
+
+/// Заголовок окна виден на этом экране: монитор с прошлого раза могли отключить.
+fn on(m: &Monitor, p: &Place) -> bool {
+    let (x, y) = (p.x + p.width as i32 / 2, p.y + 20);
+    let (at, size) = (m.position(), m.size());
+    (at.x..at.x + size.width as i32).contains(&x) && (at.y..at.y + size.height as i32).contains(&y)
+}
+
+/// Где окно стоит сейчас. Свёрнутое и полноэкранное не запоминаем.
+pub fn place(w: &WebviewWindow) -> Option<Place> {
+    if w.is_minimized().ok()? || w.is_fullscreen().ok()? {
+        return None;
+    }
+    let (at, size, whole) = (w.outer_position().ok()?, w.inner_size().ok()?, w.is_maximized().ok()?);
+    Some(Place { x: at.x, y: at.y, width: size.width, height: size.height, whole })
 }
 
 pub fn show(app: &AppHandle) {
@@ -58,5 +93,23 @@ pub fn show(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// Открывает программу. Замена, а не переход: «назад» не должно возвращать на страницу запуска.
+pub fn enter(app: &AppHandle, port: u16) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let zoom = app.state::<Shell>().settings.lock().unwrap().zoom;
+        let _ = w.set_zoom(zoom);
+        let _ = w.eval(format!("location.replace('http://127.0.0.1:{port}/')"));
+    }
+}
+
+/// Возвращает страницу запуска: на ней видно, что случилось.
+pub fn splash(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL)
+        && w.url().is_ok_and(|u| u.host_str() != Some("tauri.localhost"))
+    {
+        let _ = w.navigate(SPLASH.parse().expect("адрес страницы запуска"));
     }
 }

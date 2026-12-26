@@ -2,8 +2,10 @@ import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
 import { api } from "./state/api";
+import { desktop } from "./state/desktop";
 import { usePath } from "./state/router";
 import { Button, Toasts } from "./ui/bits";
+import { DesktopHost } from "./ui/Desktop";
 import { Editor } from "./ui/Editor";
 import { Home } from "./ui/Home";
 import { Operator } from "./ui/Operator";
@@ -42,6 +44,7 @@ setInterval(() => void api.status().catch(() => {}), 5 * 60_000);
 createRoot(document.getElementById("root")!).render(
   <Safety>
     <Root />
+    {desktop && !location.pathname.startsWith("/show/") && <DesktopHost />}
     <Toasts />
   </Safety>,
 );

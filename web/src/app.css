@@ -56,6 +56,10 @@ svg { display: block; flex: none; }
 .grow { flex: 1; min-width: 0; }
 .scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #5a4030 transparent; }
 
+/* В своём окне программа ведёт себя как программа: надписи не выделяются, как текст на сайте. */
+.in-window body { user-select: none; cursor: default; }
+.in-window :is(input, textarea, .path) { user-select: text; }
+
 /* --- кнопки и поля --- */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-weight: 500; white-space: nowrap; text-decoration: none; color: inherit; transition: background-color 0.12s; }
 .button:hover:not(:disabled) { background: var(--hover); }

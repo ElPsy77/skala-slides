@@ -2,7 +2,6 @@
 
 use std::{
     fs::{self, File},
-    io,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -12,6 +11,8 @@ use std::{
 
 use serde::Deserialize;
 use skala_core::win::Job;
+
+use crate::trouble::Trouble;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 /// Первый запуск бывает долгим: антивирус проверяет две сотни мегабайт новых файлов.
@@ -31,18 +32,6 @@ pub struct Found {
     pub version: String,
 }
 
-#[derive(Debug)]
-pub enum Trouble {
-    /// Файлов сервера нет на месте.
-    Files(PathBuf),
-    /// Сервер закрылся сам: код и последнее, что он успел сказать.
-    Stopped(i32, String),
-    /// Сервер работает, но молчит.
-    Silent,
-    /// Windows не дала его запустить.
-    Refused(io::Error),
-}
-
 pub fn home() -> PathBuf {
     std::env::var_os("SKALA_HOME")
         .filter(|x| !x.is_empty())
@@ -56,7 +45,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 fn call(port: u16, method: &str, path: &str, time: Duration) -> Option<String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(time)).proxy(None).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(time)).timeout_connect(Some(Duration::from_millis(400))).proxy(None).build().into();
     let url = format!("http://127.0.0.1:{port}{path}");
     let mut answer = match method {
         "POST" => agent.post(url).send_empty(),
@@ -79,7 +68,7 @@ pub fn find(home: &Path) -> Option<Found> {
     look(home, port)
 }
 
-/// Просит программу закрыться и ждёт, пока она это сделает.
+/// Просит чужую копию программы закрыться и ждёт, пока она это сделает.
 pub fn ask_to_quit(home: &Path, port: u16) -> bool {
     call(port, "POST", "/api/quit", Duration::from_secs(5));
     let started = Instant::now();
@@ -96,9 +85,7 @@ fn program() -> Result<Command, Trouble> {
     let own = std::env::current_exe().map_err(Trouble::Refused)?;
     let packed = own.with_file_name("server").join("skala-server.exe");
     if packed.is_file() {
-        let mut c = Command::new(&packed);
-        c.current_dir(packed.with_file_name(""));
-        return Ok(c);
+        return Ok(Command::new(&packed));
     }
     if !cfg!(debug_assertions) {
         return Err(Trouble::Files(packed));

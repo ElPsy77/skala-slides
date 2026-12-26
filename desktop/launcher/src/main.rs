@@ -17,7 +17,7 @@ use std::{
 };
 
 use skala_core::{
-    Version,
+    LAUNCHER, Version,
     package::{Shelf, WINDOW},
     state::{Start, State},
     win::{self, Job, Only, Signal, Waited},
@@ -91,6 +91,10 @@ fn start(root: &Path) -> ExitCode {
     };
     let shelf = Shelf::new(root);
     let mut state = State::load(root);
+    if state.launcher != LAUNCHER {
+        state.launcher = LAUNCHER;
+        let _ = state.save(root);
+    }
     loop {
         match state.plan(&shelf.here()) {
             Start::Trial(version) => {
@@ -173,6 +177,7 @@ fn installed(root: &Path, version: &str, desktop: bool) -> ExitCode {
     let Ok(version) = version.parse() else { return ExitCode::FAILURE };
     let mut state = State::load(root);
     state.installed(version);
+    state.launcher = LAUNCHER;
     let saved = state.save(root).is_ok();
     let linked = shortcut::create(&root.join("Skala.exe"), desktop).is_ok();
     if saved && linked { ExitCode::SUCCESS } else { ExitCode::FAILURE }

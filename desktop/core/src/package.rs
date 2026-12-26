@@ -170,16 +170,16 @@ impl Shelf {
         Ok(package)
     }
 
+    /// Что версия говорит о себе. Подпись здесь не проверяется: это только для показа в списке.
+    pub fn about(&self, version: &Version) -> Option<Package> {
+        serde_json::from_slice(&fs::read(self.folder(version).join(LIST)).ok()?).ok()
+    }
+
     /// Убирает версию с диска по просьбе человека.
     pub fn remove(&self, version: &Version) -> io::Result<()> {
         clear(&self.folder(version))
     }
 
-    /// Сколько места занимает версия.
-    pub fn size(&self, version: &Version) -> u64 {
-        let list = fs::read(self.folder(version).join(LIST)).unwrap_or_default();
-        serde_json::from_slice::<Package>(&list).map_or(0, |p| p.total())
-    }
 }
 
 fn clear(folder: &Path) -> io::Result<()> {
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(shelf.here(), [v("1.3.0")]);
         assert_eq!(fs::read(shelf.folder(&v("1.3.0")).join("server/_internal/python.dll")).unwrap(), b"python");
         assert!(shelf.check(&v("1.3.0"), &keys, &mut quiet()).is_ok());
-        assert_eq!(shelf.size(&v("1.3.0")), 12);
+        assert_eq!(shelf.about(&v("1.3.0")).unwrap().version, v("1.3.0"));
     }
 
     #[test]

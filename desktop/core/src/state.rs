@@ -51,6 +51,8 @@ pub struct State {
     pub history: Vec<Event>,
     /// Последнее событие ещё не показали человеку.
     pub news: bool,
+    /// Какой запускатель стоит сейчас.
+    pub launcher: u32,
 }
 
 #[derive(Debug, PartialEq)]

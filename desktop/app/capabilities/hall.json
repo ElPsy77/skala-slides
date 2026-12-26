@@ -1,0 +1,8 @@
+{
+  "identifier": "hall",
+  "description": "Экран для зала умеет только закрыть себя.",
+  "windows": ["hall"],
+  "local": false,
+  "remote": { "urls": ["http://127.0.0.1:*"] },
+  "permissions": ["allow-close-hall"]
+}

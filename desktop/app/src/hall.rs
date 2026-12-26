@@ -1,7 +1,7 @@
 //! Экран для зала: отдельное окно на проекторе. Пульт остаётся в главном окне.
 
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     window::{Color, Monitor},
 };
 
@@ -9,23 +9,25 @@ use crate::{Shell, window};
 
 pub const LABEL: &str = "hall";
 
-/// Экран, на котором нет главного окна.
+/// Экран, на котором нет главного окна. Из нескольких лучше тот, что не основной: обычно это проектор.
 fn other(main: &WebviewWindow) -> Option<Monitor> {
     let own = main.current_monitor().ok()??;
-    main.available_monitors().ok()?.into_iter().find(|m| m.position() != own.position())
+    let first = main.primary_monitor().ok().flatten();
+    let mut rest: Vec<Monitor> = main.available_monitors().ok()?.into_iter().filter(|m| m.position() != own.position()).collect();
+    rest.sort_by_key(|m| first.as_ref().is_some_and(|f| f.position() == m.position()));
+    rest.into_iter().next()
 }
 
-/// `whole`: сразу на весь второй экран. Иначе обычное окно, которое переносят на проектор мышью.
+/// `whole`: сразу на весь второй экран. Второго экрана нет или просили окно: обычное окно, которое переносят мышью.
+/// Отвечает, занял ли зал весь экран.
 pub fn open(app: &AppHandle, id: &str, whole: bool) -> Result<bool, Box<dyn std::error::Error>> {
-    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') || id.is_empty() {
-        return Ok(false);
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("неизвестная презентация".into());
     }
     let shell = app.state::<Shell>();
     let main = app.get_webview_window(window::LABEL).ok_or("нет главного окна")?;
     let place = if whole { other(&main) } else { None };
-    if let Some(old) = app.get_webview_window(LABEL) {
-        old.destroy()?;
-    }
+    close(app);
     let mark = if place.is_some() { "#whole" } else { "" };
     let url = format!("http://127.0.0.1:{}/show/{id}{mark}", shell.port()).parse()?;
     let hall = window::common(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url)), &shell)
@@ -38,16 +40,14 @@ pub fn open(app: &AppHandle, id: &str, whole: bool) -> Result<bool, Box<dyn std:
         .visible(false)
         .build()?;
     if let Some(m) = &place {
-        // Размер экрана в точках самого экрана: у ноутбука и проектора бывает разный масштаб.
-        let PhysicalPosition { x, y } = *m.position();
-        let PhysicalSize { width, height } = *m.size();
-        hall.set_position(PhysicalPosition::new(x, y))?;
-        hall.set_fullscreen_on_monitor(PhysicalPosition::new(f64::from(x) + f64::from(width) / 2.0, f64::from(y) + f64::from(height) / 2.0))?;
+        let (at, size) = (m.position(), m.size());
+        hall.set_position(PhysicalPosition::new(at.x, at.y))?;
+        // Точка в середине экрана: у ноутбука и проектора бывает разный масштаб, по углу можно промахнуться.
+        hall.set_fullscreen_on_monitor(PhysicalPosition::new(f64::from(at.x) + f64::from(size.width) / 2.0, f64::from(at.y) + f64::from(size.height) / 2.0))?;
     }
     hall.show()?;
     if place.is_some() {
-        // Клавиши и кликер управляют показом из пульта.
-        main.set_focus()?;
+        main.set_focus()?; // клавиши и кликер управляют показом из пульта
     }
     Ok(place.is_some())
 }

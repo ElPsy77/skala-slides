@@ -13,6 +13,8 @@ tauri = { version = "=2.13.1", default-features = false, features = ["wry", "com
 tauri-plugin-single-instance = "=2.5.5"
 rfd = { version = "=0.18.0", default-features = false }
 ureq = { version = "=3.6.0", default-features = false }
+windows = { version = "=0.62.2", features = ["Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
 
 [build-dependencies]
+serde_json.workspace = true
 tauri-build = { version = "=2.8.1", default-features = false }

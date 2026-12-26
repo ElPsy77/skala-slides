@@ -9,11 +9,13 @@ import { decodeText } from "../core/text";
 import type { SongAudio } from "../core/types";
 import { api, ApiError, errorText, finish, type Heard, isAbort, type Job, type Status } from "../state/api";
 import { deckOf, useEditor } from "../state/editor";
+import { useMarkDoing } from "../state/leaving";
 import { toast } from "../state/toasts";
 import { Button, IconButton } from "./bits";
 import { AUDIO_ACCEPT, kindOf } from "./files";
 import { LanguageDialog } from "./Language";
 import { ReviewScreen } from "./Review";
+import { ModelNotice } from "./Setup";
 import "./song.css";
 import { clock, slides } from "./words";
 
@@ -54,10 +56,14 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
   const [status, setStatus] = useState<Status | null>(null);
   const stop = useRef<AbortController | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const look = useCallback(() => {
+    api.status().then((s) => { setStatus(s); if (s.asr === null) setTimeout(look, 700); }, () => {});
+  }, []);
   useEffect(() => {
-    void api.status().then(setStatus, () => {});
+    look();
     return () => stop.current?.abort();
   }, []);
+  useMarkDoing("song", !!work);
 
   const run = async (first: Work, job: (signal: AbortSignal, step: (j: Job<unknown>) => void) => Promise<void>) => {
     const c = new AbortController();
@@ -190,11 +196,11 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
               <strong>Выберите файл или перетащите его сюда</strong>
               <span className="muted">MP3, WAV, M4A, OGG, FLAC, WMA или видео. Слова программа услышит сама.</span>
             </button>
-            {ready === false && <p className="warn">Распознавание не установлено. Запустите файл «install» в папке программы, а пока можно вставить готовый текст.</p>}
+            {status && <ModelNotice status={status} onReady={look}>А пока можно вставить готовый текст.</ModelNotice>}
             {audio && (
               <p className="notice">
                 <span className="grow">{audio.name}, {clock(audio.duration)}</span>
-                <Button kind="primary" onClick={() => setAsking(true)}>Распознать</Button>
+                <Button kind="primary" disabled={ready === false} onClick={() => setAsking(true)}>Распознать</Button>
               </p>
             )}
             <form className="by-link" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void fromLink(); }}>
@@ -211,7 +217,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
           </section>
         </div>
       )}
-      {asking && audio && !work && (
+      {asking && audio && !work && ready !== false && (
         <LanguageDialog
           audio={audio} separate={separate} slow={status?.asr?.device === "cpu"} {...(status?.asr?.canSeparate && { onSeparate: setSeparate })}
           onBack={() => setAsking(false)} onOther={() => picker.current!.click()} onStart={(l) => void listen(audio, l)}

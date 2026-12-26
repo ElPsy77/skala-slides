@@ -4,6 +4,7 @@ import type { ShowSlide } from "../core/project";
 import { buildScene, type View } from "../core/scene";
 import { viewFor } from "../core/show";
 import type { Project } from "../core/types";
+import { desktop } from "../state/desktop";
 import { measure, useFonts } from "../state/fonts";
 import { type Session, useGuest, useHost, useShowKeys } from "../state/session";
 import { Button, IconButton } from "./bits";
@@ -88,8 +89,9 @@ const watchFullscreen = (f: () => void) => {
 };
 const useFullscreen = () => useSyncExternalStore(watchFullscreen, () => !!document.fullscreenElement);
 
-/** hand — окно ещё предстоит перенести на проектор: щелчки в нём слайды не листают. */
-function Surface({ session, expand, hand }: { session: Session; expand: () => void; hand?: boolean }) {
+/** hand — окно ещё предстоит перенести на проектор: щелчки в нём слайды не листают.
+ *  whole — окно и так занимает весь экран, разворачивать нечего. */
+function Surface({ session, expand, hand, whole }: { session: Session; expand: () => void; hand?: boolean; whole?: boolean }) {
   const { send, show, deck } = session;
   useShowKeys(send);
   const moving = useQuiet();
@@ -101,7 +103,7 @@ function Surface({ session, expand, hand }: { session: Session; expand: () => vo
     const off = setTimeout(() => setFresh(false), 8000);
     return () => { clearTimeout(on); clearTimeout(off); };
   }, []);
-  const offer = !wide && document.fullscreenEnabled && (hand || fresh || moving);
+  const offer = !wide && !whole && document.fullscreenEnabled && (hand || fresh || moving);
   const [touched, setTouched] = useState(false);
   const from = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -168,13 +170,16 @@ export function ShowHost({ project, start, onEnd, expand }: { project: Project; 
   return <Surface session={session} expand={expand} />;
 }
 
-/** Окно для проектора, которое переносят на второй экран вручную. */
+/** Окно для проектора. В браузере его переносят на второй экран вручную, настольная версия ставит сама (#whole). */
 export function ShowWindow({ id }: { id: string }) {
   const session = useGuest(id);
+  const [whole] = useState(() => location.hash === "#whole");
   useEffect(() => void (document.title = "Экран для зала"), []);
   useEffect(() => {
-    if (session === "over") window.close();
+    if (session !== "over") return;
+    if (desktop) void desktop.closeHall();
+    else window.close();
   }, [session]);
   if (!session || session === "over") return <div className="surface"><p className="over">{session ? "Показ закончен. Это окно можно закрыть." : "Жду презентацию из главного окна…"}</p></div>;
-  return <Surface session={session} hand expand={() => void document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {})} />;
+  return <Surface session={session} hand={!whole} whole={whole} expand={() => void document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {})} />;
 }

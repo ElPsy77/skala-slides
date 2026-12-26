@@ -5,6 +5,7 @@ import { readProject } from "../core/project";
 import { buildDeck } from "../core/scene";
 import type { Project } from "../core/types";
 import { api, download, errorText, type FontInfo, type Version } from "../state/api";
+import { desktop } from "../state/desktop";
 import { deckOf, useEditor } from "../state/editor";
 import { loadFont, measure } from "../state/fonts";
 import { toast } from "../state/toasts";
@@ -12,16 +13,25 @@ import { Button, Dialog } from "./bits";
 import { fontsOf } from "./Show";
 import { slides, songs, when } from "./words";
 
+/** Файл на месте: в браузере он в «Загрузках», настольная версия покажет его в Проводнике. */
+export function tellSaved(name: string | null): void {
+  if (!name) return;
+  if (desktop) toast(`Сохранено: «${name}»`, { action: { label: "Показать в папке", run: () => void desktop!.showSaved() } });
+  else toast(`Скачан файл «${name}»`);
+}
+
+const GET = desktop ? "Сохранить" : "Скачать";
+
 export function ExportDialog({ onClose }: { onClose: () => void }) {
   const project = useEditor((s) => s.project)!;
   const [busy, setBusy] = useState("");
   const [fonts, setFonts] = useState<FontInfo[]>([]);
   useEffect(() => void api.fonts().then(setFonts, () => {}), []);
   const used = [...new Set([...fontsOf(project), ...(project.style.caption && project.style.background.kind === "sunset" ? ["Roboto Condensed"] : [])])].filter((f) => f !== "Arial");
-  const run = async (what: string, work: () => Promise<string>) => {
+  const run = async (what: string, work: () => Promise<string | null>) => {
     setBusy(what);
     try {
-      toast(`Скачан файл «${await work()}»`);
+      tellSaved(await work());
     } catch (e) {
       toast(errorText(e), { tone: "error" });
     }
@@ -37,7 +47,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
     return download(`/api/projects/${project.id}/file`);
   };
   return (
-    <Dialog title="Скачать презентацию" onClose={onClose}>
+    <Dialog title={`${GET} презентацию`} onClose={onClose}>
       <section className="export">
         <div className="grow">
           <h3>PowerPoint, .pptx</h3>
@@ -45,18 +55,18 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
           {used.map((f) => (
             <p key={f} className="small note">
               Шрифт {f} должен стоять на том компьютере, где откроют файл, иначе PowerPoint заменит его.
-              {fonts.some((x) => x.family === f && x.bundled) && <> <button type="button" className="link" disabled={!!busy} onClick={() => void run("font", () => download(`/api/fonts/files?family=${encodeURIComponent(f)}`))}>Скачать шрифт</button></>}
+              {fonts.some((x) => x.family === f && x.bundled) && <> <button type="button" className="link" disabled={!!busy} onClick={() => void run("font", () => download(`/api/fonts/files?family=${encodeURIComponent(f)}`))}>{GET} шрифт</button></>}
             </p>
           ))}
         </div>
-        <Button kind="primary" disabled={!!busy || !project.songs.length} onClick={() => void run("pptx", pptx)}><Download size={16} />{busy === "pptx" ? "Готовлю…" : "Скачать"}</Button>
+        <Button kind="primary" disabled={!!busy || !project.songs.length} onClick={() => void run("pptx", pptx)}><Download size={16} />{busy === "pptx" ? "Готовлю…" : GET}</Button>
       </section>
       <section className="export">
         <div className="grow">
           <h3>Файл проекта, .skala</h3>
           <p className="muted">Всё вместе с картинками. Откроется в этой же программе на другом компьютере.</p>
         </div>
-        <Button disabled={!!busy} onClick={() => void run("file", file)}><FileType size={16} />Скачать</Button>
+        <Button disabled={!!busy} onClick={() => void run("file", file)}><FileType size={16} />{GET}</Button>
       </section>
     </Dialog>
   );
