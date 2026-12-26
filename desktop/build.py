@@ -90,11 +90,11 @@ def _makensis() -> str:
     return next((str(p) for p in places if p and Path(p).is_file()), None) or sys.exit("Нужен NSIS 3: https://nsis.sourceforge.io. Путь к makensis.exe можно дать в переменной MAKENSIS.")
 
 
-def setup() -> None:
-    """Установщик кладёт ту же папку версии, что и обновление."""
+def setup(*more: str) -> None:
+    """Установщик кладёт ту же папку версии, что и обновление. more: ключи для makensis, ими пользуются пробы."""
     numbers = ".".join((*re.findall(r"\d+", VERSION), "0", "0")[:4])
     out = OUT / "Skala-Setup-x64.exe"
-    run(_makensis(), "/V2", "/WX", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DNUMBERS={numbers}", f"/DSOURCE={FOLDER}", f"/DOUTFILE={out}", DESKTOP / "installer" / "setup.nsi")
+    run(_makensis(), "/V2", "/WX", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DNUMBERS={numbers}", f"/DSOURCE={FOLDER}", f"/DOUTFILE={out}", *more, DESKTOP / "installer" / "setup.nsi")
     print(f"{out}: {out.stat().st_size / 1e6:.0f} МБ, SHA-256 {_digest(out)}")
 
 
