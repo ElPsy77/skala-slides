@@ -38,10 +38,13 @@ def run(*command, **env) -> None:
 
 
 def server() -> None:
+    silent = _target() / "skala_silent.dll"
+    if not silent.is_file():
+        sys.exit("Нет пустышки вместо x264 и x265. Сначала шаг window, и не одновременно с этим.")
     # Чистый PATH: иначе PyInstaller берёт библиотеки Visual C++ из первой попавшейся программы, например из Java.
     windows = os.environ["SystemRoot"]
     clean = os.pathsep.join([str(Path(sys.executable).parent), str(Path(windows, "System32")), windows])
-    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean, SKALA_SILENT=str(_target() / "skala_silent.dll"))
+    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean, SKALA_SILENT=str(silent))
 
 
 def window() -> None:

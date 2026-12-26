@@ -85,9 +85,16 @@ fn lock(root: &Path, what: &str) -> String {
     format!("skala-{what}-{}", win::short_name(root))
 }
 
-fn start(root: &Path) -> ExitCode {
-    let Some(_alone) = Only::claim(&lock(root, "launcher")) else {
-        return ExitCode::SUCCESS; // программа уже открывается
+/// `called`: нас позвало само окно, чтобы открыть другую версию. Тогда ждём запускателя, который ещё следит за этим окном.
+/// А второй щелчок по ярлыку, пока программа открывается, лишний.
+fn start(root: &Path, called: bool) -> ExitCode {
+    let since = Instant::now();
+    let _alone = loop {
+        match Only::claim(&lock(root, "launcher")) {
+            Some(only) => break only,
+            None if called && since.elapsed() < Duration::from_secs(30) => thread::sleep(Duration::from_millis(50)),
+            None => return ExitCode::SUCCESS,
+        }
     };
     let shelf = Shelf::new(root);
     let mut state = State::load(root);
@@ -196,8 +203,8 @@ fn main() -> ExitCode {
         ["--installed", version, "--desktop"] => installed(&root, version, true),
         ["--after", pid] => {
             win::wait_for_exit(pid.parse().unwrap_or(0), Duration::from_secs(40));
-            start(&root)
+            start(&root, true)
         }
-        _ => start(&root),
+        _ => start(&root, false),
     }
 }

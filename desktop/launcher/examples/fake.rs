@@ -2,6 +2,7 @@
 
 use std::{env, fs, thread, time::Duration};
 
+#[expect(clippy::zombie_processes, reason = "запускатель переживает окно, в этом весь смысл")]
 fn main() {
     let folder = env::current_exe().unwrap().parent().unwrap().to_path_buf();
     let root = env::var("SKALA_ROOT").unwrap();
@@ -17,6 +18,14 @@ fn main() {
             thread::sleep(Duration::from_millis(500));
         }
         "закрыли" => {}
+        // Как настоящее окно при обновлении: просит запускатель открыть другую версию и сразу закрывается.
+        "обновляется" => {
+            let root = std::path::Path::new(&root);
+            let mut s = skala_core::state::State::load(root);
+            s.begin("1.3.0".parse().unwrap(), 0);
+            s.save(root).unwrap();
+            std::process::Command::new(root.join("Skala.exe")).args(["--after", &std::process::id().to_string()]).spawn().unwrap();
+        }
         "зависла" => thread::sleep(Duration::from_secs(60)),
         "объяснила" => {
             fs::write(format!("{root}/why.txt"), "нет нужной библиотеки").unwrap();

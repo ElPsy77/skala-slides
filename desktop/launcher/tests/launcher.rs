@@ -115,6 +115,20 @@ fn deleted_version_is_replaced_by_the_one_that_is_left() {
 }
 
 #[test]
+fn version_changed_in_the_first_seconds_still_opens() {
+    // Первый запускатель ещё следит за окном, а второго уже позвали открыть другую версию.
+    let i = Install::new(&[("1.2.0", "обновляется"), ("1.3.0", "работает")]);
+    i.open();
+    let started = Instant::now();
+    while i.log("1.3.0").is_empty() && started.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(i.log("1.3.0"), "испытание");
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    assert_eq!(current(&State::load(&i.0)), "1.3.0");
+}
+
+#[test]
 fn nothing_is_open_so_there_is_nothing_to_close() {
     let i = Install::new(&[("1.2.0", "работает")]);
     assert!(Command::new(i.0.join("Skala.exe")).arg("--close").status().unwrap().success());
