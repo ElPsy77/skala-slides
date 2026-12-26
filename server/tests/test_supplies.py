@@ -2,9 +2,12 @@
 
 import hashlib
 import io
+import subprocess
+import sys
 import threading
 import time
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -214,6 +217,31 @@ def test_unsuitable_card_is_explained(card, monkeypatch, found, why):
     assert not gpu.use(card)
 
 
+def test_graphics_engine_takes_the_place_of_the_built_in_one_only_before_it_is_loaded(card):
+    """Два движка в одном процессе уронили бы программу. Поэтому скачанное ускорение включается только после перезапуска."""
+    old_install(card, "onnxruntime-gpu", "1.0", ENGINE)
+    old_install(card, "nvidia-blas", "2.0", BLAS)
+    code = f"""
+import sys, types
+from pathlib import Path
+from skala import gpu
+gpu.PACKED, gpu.card = True, lambda: gpu.Card("NVIDIA", 621, 8151)
+gpu.PARTS = [gpu.Part("onnxruntime-gpu", "1.0", "", 0, ""), gpu.Part("nvidia-blas", "2.0", "", 0, "")]
+home = Path({str(card)!r})
+if "поздно" in sys.argv:
+    sys.modules["onnxruntime"] = types.ModuleType("onnxruntime")
+print(gpu.use(home), len(gpu.used))
+import onnxruntime
+print(getattr(onnxruntime, "МЕТКА", "встроенный"))
+"""
+    def run(*args):
+        r = subprocess.run([sys.executable, "-X", "utf8", "-B", "-c", code, *args], capture_output=True, encoding="utf-8", cwd=Path(__file__).resolve().parents[1])
+        return r.stdout.split() or r.stderr
+
+    assert run() == ["True", "2", "видеокарта"]
+    assert run("поздно") == ["False", "0", "встроенный"]
+
+
 def test_computer_without_nvidia_hears_nothing_about_it(card, monkeypatch):
     monkeypatch.setattr(gpu, "card", lambda: None)
     assert gpu.state(card) is None
@@ -225,8 +253,6 @@ def test_version_in_the_browser_keeps_its_own_libraries(card, monkeypatch):
 
 
 def test_parts_are_the_same_versions_the_browser_version_uses():
-    from pathlib import Path
-
     text = (Path(__file__).resolve().parents[1] / "requirements-gpu.txt").read_text(encoding="utf-8")
     pinned = {line.split("==")[0]: line.split("==")[1].strip() for line in text.splitlines() if "==" in line}
     assert {p.package: p.version for p in gpu.ALL_PARTS} == pinned

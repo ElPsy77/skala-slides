@@ -56,8 +56,8 @@ export interface News {
 function connect({ invoke }: Core) {
   return {
     about: () => invoke<{ version: string; installed: boolean; news: News | null }>("about"),
-    /** Главная страница открылась. Если версия новая, с этого мгновения она рабочая. */
-    ready: () => invoke<void>("ready"),
+    /** Главная страница открылась и видит столько презентаций. Если версия новая, с этого мгновения она рабочая. */
+    ready: (projects: number) => invoke<void>("ready", { projects }),
     newsSeen: () => invoke<void>("news_seen"),
     closing: () => invoke<void>("closing"),
     quit: () => invoke<void>("quit"),
@@ -68,7 +68,7 @@ function connect({ invoke }: Core) {
     /** Спрашивает, куда сохранить. null: человек передумал. */
     save: async (name: string, file: Blob) => invoke<string | null>("save_file", new Uint8Array(await file.arrayBuffer()), { headers: { name: encodeURIComponent(name) } }),
     showSaved: () => invoke<void>("show_saved"),
-    openFolder: (name: "data" | "logs" | "program") => invoke<void>("open_folder", { name }),
+    openFolder: (name: "data" | "logs" | "licenses") => invoke<void>("open_folder", { name }),
     zoom: (step: -1 | 0 | 1) => invoke<number>("zoom", { step }),
     settings: (change: { channel?: Channel; check?: boolean }) => invoke<Updates>("settings", change),
     updates: () => invoke<Updates>("updates"),
@@ -76,7 +76,7 @@ function connect({ invoke }: Core) {
     check: (asked: boolean) => invoke<void>("updates_check", { asked }),
     get: (version: string) => invoke<void>("updates_get", { version }),
     stop: () => invoke<void>("updates_stop"),
-    apply: (version: string) => invoke<void>("updates_apply", { version }),
+    apply: (version: string, projects: number) => invoke<void>("updates_apply", { version, projects }),
     remove: (version: string) => invoke<void>("updates_remove", { version }),
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import { api } from "./api";
 import { desktop } from "./desktop";
 import { settled, useEditor } from "./editor";
 
@@ -27,5 +28,5 @@ export async function leave(): Promise<void> {
 /** Переход на другую версию: окно закроется и откроется уже с ней. */
 export async function changeVersion(version: string): Promise<void> {
   await put();
-  await desktop!.apply(version);
+  await desktop!.apply(version, (await api.projects()).length);
 }

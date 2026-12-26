@@ -64,8 +64,6 @@ def folder() -> None:
     shutil.copytree(OUT / "server", FOLDER / "server")
     shutil.copy2(_target() / "skala-app.exe", FOLDER / "Skala.exe")
     shutil.copy2(_target() / "skala-launcher.exe", FOLDER / "launcher.exe")
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
-        shutil.copy2(ROOT / name, FOLDER / name)
     licenses.write(FOLDER / "licenses")
     files = {f.relative_to(FOLDER).as_posix(): [f.stat().st_size, _digest(f)] for f in sorted(FOLDER.rglob("*")) if f.is_file()}
     about = {"version": VERSION, "channel": "beta" if "-" in VERSION else "stable", "date": time.strftime("%Y-%m-%d"), "data": DATA_FORMAT, "files": files}

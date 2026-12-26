@@ -62,7 +62,8 @@ fn guard(app: &AppHandle, hall: &WebviewWindow, place: PhysicalPosition<i32>) {
         if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) || opened.elapsed() < Duration::from_secs(2) {
             return; // первые мгновения окно само едет на проектор
         }
-        if window.current_monitor().ok().flatten().is_none_or(|m| *m.position() != place) {
+        // Человек мог сам перенести зал на третий экран: тогда прежний на месте, и мешать незачем.
+        if window.available_monitors().is_ok_and(|all| all.iter().all(|m| *m.position() != place)) {
             close(&app);
             if let Some(main) = app.get_webview_window(window::LABEL) {
                 let _ = main.eval("window.skalaHallLost?.()");

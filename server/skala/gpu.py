@@ -158,7 +158,9 @@ def state(home: Path) -> dict[str, Any] | None:
 
 
 def use(home: Path) -> bool:
-    """Берёт движок для видеокарты вместо встроенного. Вызывать до первого import onnxruntime."""
+    """Берёт движок для видеокарты вместо встроенного. Если какой-то уже загружен, поздно: два в одном процессе не живут."""
+    if "onnxruntime" in sys.modules:
+        return bool(used)
     c = card() if PACKED else None
     if c is None or _why_not(c) or not PARTS or None in (found := folders(home)):
         return False

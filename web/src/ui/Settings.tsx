@@ -68,7 +68,7 @@ export function SettingsDialog({ status, updates, look, onChange, onUpdate, onHi
       <Block title="Где лежат презентации">
         <p className="muted path">{status.home}</p>
         <p className="muted small">Здесь же записи песен, картинки, прежние версии и модель. Обновление и удаление программы эту папку не трогают.</p>
-        {desktop && <div className="row"><Button onClick={() => void desktop!.openFolder("data")}>Открыть папку</Button><Button onClick={() => void desktop!.openFolder("logs")}>Журнал</Button><Button onClick={() => void desktop!.openFolder("program")}>Лицензии</Button></div>}
+        {desktop && <div className="row"><Button onClick={() => void desktop!.openFolder("data")}>Открыть папку</Button><Button onClick={() => void desktop!.openFolder("logs")}>Журнал</Button><Button onClick={() => void desktop!.openFolder("licenses")}>Лицензии</Button></div>}
       </Block>
     </Dialog>
   );

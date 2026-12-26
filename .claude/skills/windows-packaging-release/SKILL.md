@@ -30,6 +30,7 @@ description: Use when Skala Slides собирают в программу или
 | `web/dist` | `config.py` ищет его рядом с exe, а не в `_internal` | копирует spec |
 | обновили пакет av | FFmpeg может попросить у x264 или x265 новую функцию, и av не загрузится | `check_server.py` назовёт её, добавьте в `desktop/silent` |
 | `onnxruntime` и `onnxruntime-gpu` | один и тот же модуль | `gpu.use` подменяет встроенный до первого `import`, поэтому вызывается один раз, из `Engine.devices` |
+| подняли версию `onnxruntime-gpu` или библиотек NVIDIA | у людей ускорение придётся докачать, до этого песни слушает процессор | размеры и суммы в `gpu.py`, версии сверяет тест |
 | сменили версию Python | движок для видеокарты подходит только к своей | добавьте файл в `_ENGINES` в `gpu.py` |
 | cargo не из папки `desktop` | берёт не ту версию Rust | `rust-toolchain.toml` читается по текущей папке |
 

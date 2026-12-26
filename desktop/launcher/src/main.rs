@@ -124,7 +124,7 @@ fn start(root: &Path) -> ExitCode {
                 match (broken, spare) {
                     (false, _) => return ExitCode::SUCCESS,
                     (true, Some(p)) if win::ask(&format!("«Скала» не открылась.\n\nОткрыть прежнюю версию, {p}? Презентации останутся на месте.")) => {
-                        state.begin(p)
+                        state.begin(p, 0)
                     }
                     _ => {
                         win::tell("«Скала» не открылась. Установите её заново: скачайте Skala-Setup-x64.exe со страницы программы на GitHub. Презентации останутся на месте.");

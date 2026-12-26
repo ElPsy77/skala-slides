@@ -17,6 +17,9 @@ pub struct Pending {
     pub version: Version,
     #[serde(default)]
     pub attempts: u32,
+    /// Сколько презентаций видела прежняя версия. Новая обязана увидеть не меньше.
+    #[serde(default)]
+    pub projects: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,8 +105,8 @@ impl State {
     }
 
     /// Версия готова к проверке: запустится при следующем старте.
-    pub fn begin(&mut self, version: Version) {
-        self.pending = Some(Pending { version, attempts: 0 });
+    pub fn begin(&mut self, version: Version, projects: usize) {
+        self.pending = Some(Pending { version, attempts: 0, projects });
     }
 
     pub fn attempt(&mut self) {
@@ -143,7 +146,7 @@ impl State {
 
     /// Установщик положил версию на место: проверять нечего, человек поставил её сам.
     pub fn installed(&mut self, version: Version) {
-        self.begin(version);
+        self.begin(version, 0);
         self.commit();
         self.news = false;
     }
@@ -165,7 +168,7 @@ mod tests {
     #[test]
     fn new_version_becomes_the_working_one_only_after_it_proved_itself() {
         let mut s = working("1.2.0");
-        s.begin(v("1.3.0"));
+        s.begin(v("1.3.0"), 0);
         let here = [v("1.2.0"), v("1.3.0")];
         assert_eq!(s.plan(&here), Start::Trial(v("1.3.0")));
         assert_eq!(s.current, Some(v("1.2.0")));
@@ -179,7 +182,7 @@ mod tests {
     #[test]
     fn version_that_failed_gives_way_to_the_previous_one() {
         let mut s = working("1.2.0");
-        s.begin(v("1.3.0"));
+        s.begin(v("1.3.0"), 0);
         s.attempt();
         s.fail("не ответила за три минуты");
         assert_eq!(s.plan(&[v("1.2.0"), v("1.3.0")]), Start::Normal(v("1.2.0")));
@@ -192,7 +195,7 @@ mod tests {
     #[test]
     fn trial_cut_short_by_a_power_failure_is_repeated_once() {
         let mut s = working("1.2.0");
-        s.begin(v("1.3.0"));
+        s.begin(v("1.3.0"), 0);
         let here = [v("1.2.0"), v("1.3.0")];
         s.attempt();
         assert_eq!(s.plan(&here), Start::Trial(v("1.3.0")));
@@ -204,7 +207,7 @@ mod tests {
     fn return_to_an_older_version_is_called_a_return_and_forgives_it() {
         let mut s = working("1.3.0");
         s.failed.push(v("1.2.0"));
-        s.begin(v("1.2.0"));
+        s.begin(v("1.2.0"), 0);
         s.commit();
         assert_eq!(s.history.last().unwrap().outcome, Outcome::Returned);
         assert_eq!(s.previous, Some(v("1.3.0")));
@@ -220,7 +223,7 @@ mod tests {
         assert_eq!(s.plan(&[v("1.1.0"), v("1.0.0"), v("1.4.0")]), Start::Normal(v("1.1.0")));
         assert_eq!(s.plan(&[v("1.4.0")]), Start::Normal(v("1.4.0")));
         assert_eq!(s.plan(&[]), Start::Nothing);
-        s.begin(v("1.5.0"));
+        s.begin(v("1.5.0"), 0);
         assert_eq!(s.plan(&[v("1.3.0")]), Start::Normal(v("1.3.0")));
     }
 
@@ -236,7 +239,7 @@ mod tests {
     fn state_survives_a_restart() {
         let t = Temp::new();
         let mut s = working("1.2.0");
-        s.begin(v("1.3.0-beta.4"));
+        s.begin(v("1.3.0-beta.4"), 0);
         s.save(&t).unwrap();
         s.attempt();
         s.save(&t).unwrap();

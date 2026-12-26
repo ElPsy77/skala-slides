@@ -7,6 +7,7 @@ import { api, download, type Setup, type Status } from "../state/api";
 import type { Updates } from "../state/desktop";
 import { useEditor } from "../state/editor";
 import { useDoing } from "../state/leaving";
+import { useToasts } from "../state/toasts";
 import { DesktopHost, newsText } from "./Desktop";
 import { Home } from "./Home";
 import { openHall } from "./launch";
@@ -113,8 +114,23 @@ test("обновление: скачать, дождаться проверки,
   await show(<Home />);
   answers.updates = { ...LIST, phase: { kind: "ready", version: "1.3.0" } };
   await press("Обновить сейчас");
-  await vi.waitFor(() => expect(asked("updates_apply")).toEqual([{ version: "1.3.0" }]));
+  await vi.waitFor(() => expect(asked("updates_apply")).toEqual([{ version: "1.3.0", projects: 0 }]));
   expect(asked("updates_get")).toEqual([{ version: "1.3.0" }]);
+});
+
+test("новая версия узнаёт, сколько презентаций было видно: если увидит меньше, прежняя вернётся", async () => {
+  api.projects = async () => [{ id: "a", title: "Одна", songs: [], slideCount: 0, cover: null, createdAt: "", updatedAt: "" }];
+  await show(<Home />);
+  expect(asked("ready")).toEqual([{ projects: 1 }]);
+  answers.updates = { ...LIST, phase: { kind: "ready", version: "1.3.0" } };
+  await press("Обновить сейчас");
+  await vi.waitFor(() => expect(asked("updates_apply")).toEqual([{ version: "1.3.0", projects: 1 }]));
+});
+
+test("экран зала не открылся: человек узнаёт об этом, а не смотрит на пустой проектор", async () => {
+  answers.open_hall = () => Promise.reject("нет второго экрана");
+  openHall("p1");
+  await vi.waitFor(() => expect(useToasts.getState().list.at(-1)?.text).toContain("Экран для зала не открылся"));
 });
 
 test("пока программа слушает песню, версию не меняют", async () => {

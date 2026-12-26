@@ -61,8 +61,9 @@ def rust() -> str:
 
 def write(folder: Path) -> None:
     folder.mkdir()
-    for f in (DESKTOP / "licenses").iterdir():
+    root = DESKTOP.parent
+    for f in (root / "LICENSE", root / "THIRD_PARTY_NOTICES.md", *(DESKTOP / "licenses").iterdir()):
         shutil.copy2(f, folder)
     (folder / "python.md").write_text(python(), encoding="utf-8", newline="\n")
     (folder / "rust.md").write_text(rust(), encoding="utf-8", newline="\n")
-    shutil.copy2(DESKTOP.parent / "web" / "dist" / "licenses.md", folder / "web.md")
+    shutil.copy2(root / "web" / "dist" / "licenses.md", folder / "web.md")

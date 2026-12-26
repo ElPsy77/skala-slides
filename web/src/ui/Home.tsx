@@ -150,7 +150,7 @@ export function Home() {
   useEffect(() => {
     if (!cards || !desktop) return;
     // Презентации прочитаны, страница на экране: новая версия себя показала. Потом смотрим, нет ли ещё новее.
-    void reportReady().then((news) => {
+    void reportReady(cards.length).then((news) => {
       if (news?.outcome === "returned") postpone(news.from, true);
       setCalm(!news); // человеку уже есть что прочитать: предложение обновиться подождёт
       return desktop!.check(false);

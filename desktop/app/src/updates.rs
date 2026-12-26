@@ -248,10 +248,21 @@ impl Updates {
             return Err(Trouble::Space { need, free });
         }
         let archive = self.home.join("updates").join(format!("Skala-{version}-x64.zip"));
+        self.sweep(&archive);
         self.source.file(&self.source.archive(version), &archive, r.size, &r.sha256, &mut step(false))?;
         let unpacked = shelf.unpack(&archive, version, &self.keys, &mut step(true));
         let _ = fs::remove_file(&archive);
         unpacked.map(|_| ())
+    }
+
+    /// Недокачанные архивы других версий: к ним уже не вернутся, а места они занимают много.
+    fn sweep(&self, keep: &Path) {
+        for f in fs::read_dir(self.home.join("updates")).into_iter().flatten().flatten() {
+            let (name, path) = (f.file_name().to_string_lossy().into_owned(), f.path());
+            if name.starts_with("Skala-") && path.file_stem() != keep.file_stem() {
+                let _ = fs::remove_file(path);
+            }
+        }
     }
 
     pub fn stop(&self) {
@@ -263,7 +274,7 @@ impl Updates {
     }
 
     /// Всё готово к смене версии: копия презентаций сделана, запускатель знает, что проверять.
-    pub fn schedule(&self, version: &Version) -> Result<()> {
+    pub fn schedule(&self, version: &Version, projects: usize) -> Result<()> {
         let Some(root) = &self.root else { return Err(Trouble::Signature) };
         if !matches!(&*self.phase.lock().unwrap(), Phase::Ready { version: v } if v == version) {
             return Err(Trouble::Damaged("версия не подготовлена".into()));
@@ -271,7 +282,7 @@ impl Updates {
         copies::keep(&self.home, &win::stamp(), &crate::updates::version(), version)?;
         let mut state = State::load(root);
         state.current.get_or_insert_with(crate::updates::version);
-        state.begin(version.clone());
+        state.begin(version.clone(), projects);
         state.save(root)?;
         Ok(())
     }

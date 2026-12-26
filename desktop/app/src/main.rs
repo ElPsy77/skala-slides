@@ -117,9 +117,15 @@ fn about(shell: State<'_, Shell>) -> About {
 }
 
 /// Главная страница открылась и прочитала презентации. Если версия на испытании, теперь она рабочая.
+/// `projects`: сколько презентаций видно. Стало меньше, чем при прежней версии: эта не годится.
 #[tauri::command]
-async fn ready(app: AppHandle) {
+async fn ready(app: AppHandle, projects: usize) {
     let shell = app.state::<Shell>();
+    let before = shell.updates.root.as_deref().and_then(|r| Versions::load(r).pending).map_or(0, |p| p.projects);
+    if projects < before {
+        shell.log(&format!("видно презентаций: {projects}, а было {before}"));
+        shell.give_up_trial("она видит не все ваши презентации");
+    }
     let Some(name) = shell.trial.lock().unwrap().take() else { return };
     Signal::send(&name);
     shell.log("новая версия работает");
@@ -190,7 +196,7 @@ fn open_folder(shell: State<'_, Shell>, name: String) {
     match (name.as_str(), &shell.updates.root) {
         ("data", _) => open(&shell.home),
         ("logs", _) => open(&shell.home.join("logs")),
-        ("program", Some(root)) => open(&root.join("versions").join(updates::version().to_string())),
+        ("licenses", Some(root)) => open(&root.join("versions").join(updates::version().to_string()).join("licenses")),
         _ => {}
     }
 }
@@ -258,9 +264,9 @@ fn updates_remove(shell: State<'_, Shell>, version: Version) -> Result<(), Strin
 
 /// Страница уже сохранила правки. Отсюда программа закрывается, а запускатель открывает другую версию.
 #[tauri::command]
-async fn updates_apply(app: AppHandle, version: Version) -> Result<(), String> {
+async fn updates_apply(app: AppHandle, version: Version, projects: usize) -> Result<(), String> {
     let shell = app.state::<Shell>();
-    shell.updates.schedule(&version).map_err(|e| e.to_string())?;
+    shell.updates.schedule(&version, projects).map_err(|e| e.to_string())?;
     shell.log(&format!("перехожу на версию {version}"));
     leave(&app, Some(version));
     Ok(())

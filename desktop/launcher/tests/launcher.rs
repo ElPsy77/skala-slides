@@ -31,7 +31,7 @@ impl Install {
 
     fn begin(&self, version: &str) {
         let mut s = State::load(&self.0);
-        s.begin(version.parse().unwrap());
+        s.begin(version.parse().unwrap(), 0);
         s.save(&self.0).unwrap();
     }
 
