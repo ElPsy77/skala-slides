@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -37,7 +38,18 @@ def file_version(path: Path) -> tuple[int, int]:
 
 
 def runtime(folder: Path) -> list[str]:
+    """На новой Windows библиотек Visual C++ нет: всё, что из них просят наши файлы, должно лежать рядом и быть свежим."""
+    import pefile
+
     bad = []
+    files = [f for f in folder.rglob("*") if f.suffix.lower() in (".exe", ".dll", ".pyd")]
+    here = {f.name.lower() for f in files}
+    for f in files:
+        pe = pefile.PE(str(f), fast_load=True)
+        pe.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+        asked = {i.dll.decode().lower() for i in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])}
+        pe.close()
+        bad += [f"{f.name} просит {name}, а его рядом нет" for name in sorted(asked - here) if re.match(r"(msvcp|vcruntime|vccorlib|vcomp|concrt|mfc)\d", name)]
     for name in RUNTIME:
         dll = folder / "_internal" / name
         if not dll.exists():
