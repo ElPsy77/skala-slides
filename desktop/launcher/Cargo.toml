@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 skala-core.workspace = true
 windows = { version = "=0.62.2", features = ["Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem"] }
+windows-core = "=0.62.2" # на него ссылается то, что пишет за нас implement
 
 [dev-dependencies]
 serde_json.workspace = true

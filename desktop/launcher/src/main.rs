@@ -4,8 +4,10 @@
 //!     Skala.exe --after <номер>          то же, но сначала дождаться конца этого процесса
 //!     Skala.exe --installed <версия>     установщик положил версию на место: сделать её рабочей и создать ярлыки
 //!     Skala.exe --close                  попросить открытую программу закрыться и дождаться этого
+//!     Skala.exe --recycle <папки>        при удалении программы: убрать папки в корзину Windows или оставить на месте
 #![windows_subsystem = "windows"]
 
+mod recycle;
 mod shortcut;
 
 use std::{
@@ -199,6 +201,13 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["--close"] => close(&root),
+        ["--recycle", ref folders @ ..] => {
+            if recycle::recycle(folders).is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
         ["--installed", version] => installed(&root, version, false),
         ["--installed", version, "--desktop"] => installed(&root, version, true),
         ["--after", pid] => {

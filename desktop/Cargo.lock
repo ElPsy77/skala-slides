@@ -3074,6 +3074,7 @@ dependencies = [
  "skala-core",
  "tauri-winres",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -198,7 +198,7 @@ Function un.Answered
   ${NSD_GetState} $Settings $Settings
   ${NSD_GetState} $Copies $Copies
   ${If} $Copies == ${BST_CHECKED}
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Прежние версии презентаций будут удалены навсегда. Сами презентации останутся. Удалить копии?" IDYES yes
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Прежние версии презентаций уйдут в корзину Windows. Сами презентации останутся. Убрать копии?" IDYES yes
     Abort
     yes:
   ${EndIf}
@@ -207,6 +207,15 @@ FunctionEnd
 Section "Uninstall"
   Call un.CloseProgram
   SetDetailsPrint none
+  ; Копии убираем первыми: в корзину их кладёт сама программа. Не вышло: они остаются, стирать их навсегда нельзя.
+  ${If} $Copies == ${BST_CHECKED}
+    ClearErrors
+    ExecWait '"$INSTDIR\Skala.exe" --recycle "$Data\backups" "$Data\update-copies"' $0
+    ${If} ${Errors}
+    ${OrIf} $0 <> 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Прежние версии презентаций не поместились в корзину Windows и остались на месте, в папке$\r$\n$Data$\r$\n$\r$\nЕсли они не нужны, удалите из неё сами папки backups и update-copies." /SD IDOK
+    ${EndIf}
+  ${EndIf}
   ; Удаляем только папки версий: человек мог положить рядом что-то своё.
   FindFirst $0 $1 "$INSTDIR\versions\*"
   ${DoWhile} $1 != ""
@@ -240,9 +249,5 @@ Section "Uninstall"
     Delete "$Data\desktop.json"
     RMDir /r "$Data\webview"
     RMDir /r "$Data\updates"
-  ${EndIf}
-  ${If} $Copies == ${BST_CHECKED}
-    RMDir /r "$Data\backups"
-    RMDir /r "$Data\update-copies"
   ${EndIf}
 SectionEnd

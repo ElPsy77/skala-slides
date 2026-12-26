@@ -134,3 +134,56 @@ fn nothing_is_open_so_there_is_nothing_to_close() {
     assert!(Command::new(i.0.join("Skala.exe")).arg("--close").status().unwrap().success());
     assert_eq!(i.log("1.2.0"), "");
 }
+
+/// Папка с одним файлом во временной папке. Имя неповторимо: по нему её ищем в корзине.
+fn copies() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let folder = std::env::temp_dir().join(format!("скала копии {}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir_all(folder.join("песня")).unwrap();
+    fs::write(folder.join("песня/20261227.json"), "{}").unwrap();
+    folder
+}
+
+/// Достаёт папку из корзины: рядом с каждой удалённой $R… Windows хранит запись $I… с прежним путём. После проверки в корзине чисто.
+fn take_from_bin(folder: &Path) -> Option<usize> {
+    let name = folder.file_name()?.to_str()?;
+    let bin = Path::new(folder.components().next()?.as_os_str()).join(r"\$Recycle.Bin");
+    let all = fs::read_dir(bin).ok()?.flatten().flat_map(|own| fs::read_dir(own.path()).into_iter().flatten().flatten()).map(|f| f.path());
+    all.filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("$I"))).find_map(|note| {
+        let was: Vec<u16> = fs::read(&note).ok()?.get(28..)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+        let thing = note.with_file_name(note.file_name()?.to_string_lossy().replacen("$I", "$R", 1));
+        if !String::from_utf16_lossy(&was).ends_with(name) {
+            return None;
+        }
+        let found = fs::read_dir(thing.join("песня")).map_or(0, Iterator::count);
+        let _ = (fs::remove_dir_all(thing), fs::remove_file(note));
+        Some(found)
+    })
+}
+
+fn recycle(folders: &[&Path]) -> bool {
+    Command::new(env!("CARGO_BIN_EXE_skala-launcher")).arg("--recycle").args(folders).status().unwrap().success()
+}
+
+#[test]
+fn copies_go_to_the_recycle_bin_whole() {
+    let (one, two, absent) = (copies(), copies(), std::env::temp_dir().join("скала такой папки нет"));
+    assert!(recycle(&[&one, &absent, &two]));
+    assert!(!one.exists() && !two.exists());
+    assert_eq!((take_from_bin(&one), take_from_bin(&two)), (Some(1), Some(1)));
+}
+
+#[test]
+fn copies_that_the_bin_does_not_take_stay_where_they_are() {
+    // У папок в сети корзины нет: обычное удаление стёрло бы их навсегда. Сюда же попадают флешки и выключенная корзина.
+    let folder = copies();
+    let path = folder.to_str().unwrap();
+    let network = PathBuf::from(format!(r"\\127.0.0.1\{}$\{}", &path[..1], &path[3..]));
+    if network.exists() {
+        assert!(!recycle(&[&network]));
+        assert!(folder.join("песня/20261227.json").exists());
+    } else {
+        eprintln!("пропущено: свой диск по сети виден только администратору");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
