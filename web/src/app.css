@@ -119,10 +119,12 @@ svg { display: block; flex: none; }
 .menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; box-shadow: 0 24px 80px rgb(0 0 0 / 0.6); }
+.dialog { overflow: hidden; }
 .dialog:focus { outline: none; }
 .dialog.wide { width: min(880px, calc(100vw - 32px)); }
 .dialog::backdrop { background: rgb(10 7 6 / 0.72); }
-.dialog > form { display: grid; grid-template-rows: auto 1fr auto; max-height: inherit; }
+/* Прокручивается только середина. 34px: отступы от краёв и рамка, иначе появляется вторая полоса прокрутки. */
+.dialog > form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - 34px); }
 .dialog header { display: flex; align-items: center; gap: 12px; padding: 20px 20px 0 24px; }
 .dialog .body { display: grid; gap: 16px; padding: 16px 24px 24px; }
 .dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 24px 24px; }

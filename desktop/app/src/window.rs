@@ -48,7 +48,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .title("Скала")
         .background_color(Color(26, 20, 18, 255))
         .inner_size(1360.0, 860.0)
-        .min_inner_size(760.0, 520.0)
+        .min_inner_size(820.0, 480.0) // уже начинается раскладка для телефона
         .prevent_overflow()
         .center()
         .visible(false)

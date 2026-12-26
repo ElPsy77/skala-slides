@@ -24,7 +24,10 @@
 .languages small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; font-weight: 400; }
 .asked { overflow-wrap: anywhere; }
 .dialog footer .aside { margin-right: auto; }
-@media (max-width: 480px) { .dialog footer .aside { order: 1; margin: 0; } }
+@media (max-width: 560px) {
+  .languages label, .languages :is(.ru-kk, .ru-en) { grid-column: 1 / -1; }
+  .dialog footer .aside { order: 1; margin: 0; }
+}
 .paste { width: 100%; min-height: 330px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-size: 16px; line-height: 1.6; resize: vertical; }
 .choose section > .button { justify-self: start; }
 .work { display: grid; align-content: center; justify-items: start; gap: 12px; width: min(460px, 100% - 48px); margin: 0 auto; color: var(--sand); }
@@ -87,7 +90,6 @@
 }
 @media (max-width: 760px) {
   .by-link { grid-template-columns: minmax(0, 1fr); }
-  .languages label, .languages :is(.ru-kk, .ru-en) { grid-column: 1 / -1; }
   .player { flex-wrap: wrap; padding: 8px 12px; }
   .player .wave { order: 5; flex: 1 0 100%; }
   .player .time { flex: 1; text-align: left; }
