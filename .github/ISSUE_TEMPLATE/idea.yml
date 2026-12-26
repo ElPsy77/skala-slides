@@ -1,0 +1,15 @@
+name: Предложение
+description: Чего не хватает или что можно сделать удобнее
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Какая задача у вас возникает
+      description: Опишите случай из жизни. Например, «на репетиции меняем порядок куплетов, а программа…»
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Как это могло бы работать

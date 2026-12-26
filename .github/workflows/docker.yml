@@ -1,0 +1,56 @@
+name: Образ для сервера
+
+# Собираем, только когда меняется то, из чего он состоит.
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/**
+      - .dockerignore
+      - server/requirements.txt
+      - server/requirements-cpu.txt
+      - server/skala/launcher.py
+      - server/skala/gate.py
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - deploy/**
+      - .dockerignore
+      - server/requirements.txt
+      - server/requirements-cpu.txt
+      - server/skala/launcher.py
+      - server/skala/gate.py
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Собрать и открыть страницу входа
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --file deploy/Dockerfile --tag skala .
+      - name: Настройки compose читаются
+        env:
+          SKALA_DOMAIN: slides.example.org
+          SKALA_PASSWORD: only-for-this-check
+        run: docker compose --file deploy/compose.yaml config --quiet
+      # Модель не скачиваем: без неё программа тоже открывается, только распознавание выключено.
+      - name: Запустить без модели
+        run: |
+          docker run --detach --name skala --publish 8765:8765 --env SKALA_PASSWORD=only-for-this-check skala python -m skala
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:8765/healthz && break; sleep 1; done
+          test "$(curl -s -o page.html -w '%{http_code}' http://127.0.0.1:8765/)" = 401
+          grep -q 'name="password"' page.html
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/projects)" = 401
+      - name: Журнал
+        if: failure()
+        run: docker logs skala

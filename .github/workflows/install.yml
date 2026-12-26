@@ -1,0 +1,74 @@
+name: Установка с нуля
+
+# Полная установка скачивает почти гигабайт, поэтому запускается только вручную:
+# вкладка Actions, «Установка с нуля», Run workflow. Нужна перед выпуском и после правок в файлах установки.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      PROGRAM: ${{ github.workspace }}/Загрузки тест/skala-slides-main
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Распаковать архив, как это сделал бы человек
+        shell: bash
+        run: |
+          mkdir -p "Загрузки тест"
+          git archive --format=tar --prefix=skala-slides-main/ HEAD | tar -x -C "Загрузки тест"
+
+      - name: Установить и открыть, Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = (Resolve-Path -LiteralPath $env:PROGRAM).Path
+          & "$app\install.bat" -Cpu -Quiet
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Программа остаётся работать после start.bat, поэтому ждём только сам start.bat.
+          $p = Start-Process cmd.exe -ArgumentList "/c `"`"$app\start.bat`"`"" -PassThru
+          $null = $p.Handle; $p.WaitForExit(); exit $p.ExitCode
+
+      - name: Установить и открыть, Linux и macOS
+        if: runner.os != 'Windows'
+        run: |
+          bash "$PROGRAM/install.sh"
+          bash "$PROGRAM/start.sh"
+
+      - name: Программа отвечает, распознавание готово
+        shell: bash
+        run: |
+          for _ in $(seq 30); do
+            state="$(curl -fsS http://127.0.0.1:8765/api/status || true)"
+            echo "$state"
+            [[ "$state" == *'"ready":true'* ]] && exit 0
+            sleep 1
+          done
+          exit 1
+
+      - name: Распознать настоящую песню
+        shell: bash
+        run: |
+          curl -fsSL -A "skala-slides-check" -o "$PROGRAM/server/tests/fixtures/kk_anthem_2006.ogg" https://upload.wikimedia.org/wikipedia/commons/5/52/Kazakhstan_2006.ogg
+          python="$HOME/SkalaSlides/venv/bin/python"
+          [ -x "$python" ] || python="$HOME/SkalaSlides/venv/Scripts/python.exe"
+          "$python" -m pip install --quiet -r "$PROGRAM/server/requirements-dev.txt"
+          cd "$PROGRAM/server" && "$python" -X utf8 -m pytest tests/test_asr_real.py -v
+
+      - name: Журналы
+        if: failure()
+        shell: bash
+        run: tail -n 60 "$HOME"/SkalaSlides/logs/* || true

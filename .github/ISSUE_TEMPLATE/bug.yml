@@ -1,0 +1,44 @@
+name: Что-то не работает
+description: Программа не запускается, не распознаёт песню, не сохраняет или показывает не то
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Сначала загляните в раздел «Если что-то не получается» в README: частые случаи разобраны там.
+
+        Это открытая страница, её видят все. Не прикладывайте записи песен, тексты чужих песен и личные данные.
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+      description: Что вы сделали, чего ждали и что увидели. Текст ошибки перепишите целиком или приложите снимок экрана.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить
+      placeholder: |
+        1. Открыл презентацию
+        2. Нажал «Показать»
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: Версия программы
+      description: На главной странице откройте меню «⋯», номер написан внизу.
+      placeholder: 1.0.0
+  - type: input
+    id: system
+    attributes:
+      label: Система и браузер
+      placeholder: Windows 11, Chrome
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Последние строки журнала
+      description: Файл skala.log (или install.log, если дело в установке) из папки SkalaSlides\logs. В журнале могут быть имена папок, проверьте их перед отправкой.
+      render: text
