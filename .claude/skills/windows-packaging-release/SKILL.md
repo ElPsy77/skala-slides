@@ -26,9 +26,10 @@ description: Use when Skala Slides собирают в программу или
 | --- | --- | --- |
 | `/api/status` отвечает `ready: true` | это проверка файлов, а не распознавания | верьте только `check_server.py` с записью |
 | нет `collect_data_files` и `copy_metadata` для `onnx-asr` | `PackageNotFoundError` при первой песне | в `skala-server.spec` |
-| `msvcp140.dll` из чужой программы | PyInstaller берёт первую из PATH, с Java это 14.40, а нужна 14.44 | `build.py` чистит PATH, `check_server.py` смотрит версию |
+| `msvcp140.dll` из чужой программы | PyInstaller берёт первую из PATH, с Java это 14.40, а нужна 14.44. Рядом с самим Python лежит `vcruntime140.dll` 14.42 | `build.py` чистит PATH и ставит папку Python последней, `check_server.py` смотрит версию |
 | `web/dist` | `config.py` ищет его рядом с exe, а не в `_internal` | копирует spec |
 | обновили пакет av | FFmpeg может попросить у x264 или x265 новую функцию, и av не загрузится | `check_server.py` назовёт её, добавьте в `desktop/silent` |
+| `/S` из Git Bash | он превращает `/S` в `S:/`: вместо тихого удаления открывается окно с галочками, и без `SKALA_HOME` оно работает с настоящими презентациями | установку и удаление пробовать из PowerShell или Python и всегда с `SKALA_HOME` на пробную папку |
 | `onnxruntime` и `onnxruntime-gpu` | один и тот же модуль | `gpu.use` подменяет встроенный до первого `import`, поэтому вызывается один раз, из `Engine.devices` |
 | подняли версию `onnxruntime-gpu` или библиотек NVIDIA | у людей ускорение придётся докачать, до этого песни слушает процессор | размеры и суммы в `gpu.py`, версии сверяет тест |
 | сменили версию Python | движок для видеокарты подходит только к своей | добавьте файл в `_ENGINES` в `gpu.py` |
