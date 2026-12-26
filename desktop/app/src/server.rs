@@ -78,6 +78,11 @@ pub fn ask_to_quit(home: &Path, port: u16) -> bool {
     false
 }
 
+/// Папка данных есть и открывается. Её могли перенести на другой диск, оставив ссылку, а диск отключить.
+pub fn usable(folder: &Path) -> Result<(), Trouble> {
+    fs::create_dir_all(folder).and_then(|()| fs::read_dir(folder)).map(drop).map_err(|e| Trouble::folder(folder, e))
+}
+
 fn program() -> Result<Command, Trouble> {
     let own = std::env::current_exe().map_err(Trouble::Refused)?;
     let packed = own.with_file_name("server").join("skala-server.exe");
@@ -103,10 +108,11 @@ pub struct Server {
 impl Server {
     pub fn start(home: &Path) -> Result<Server, Trouble> {
         let logs = home.join("logs");
-        fs::create_dir_all(&logs).map_err(Trouble::Refused)?;
+        usable(home)?;
+        usable(&logs)?;
         let _ = fs::remove_file(home.join("address.txt"));
         let said = logs.join("start.log");
-        let out = File::create(&said).map_err(Trouble::Refused)?;
+        let out = File::create(&said).map_err(|e| Trouble::folder(&logs, e))?;
         let job = Job::new(true).map_err(Trouble::Refused)?;
         let mut child = program()?
             .arg("--no-browser")
@@ -122,8 +128,7 @@ impl Server {
         let started = Instant::now();
         loop {
             if let Some(code) = child.try_wait().map_err(Trouble::Refused)? {
-                let text = fs::read_to_string(&said).unwrap_or_default();
-                return Err(Trouble::Stopped(code.code().unwrap_or(-1), text.trim().to_owned()));
+                return Err(Trouble::exited(code.code().unwrap_or(-1), &fs::read_to_string(&said).unwrap_or_default()));
             }
             if let Some(found) = find(home) {
                 return Ok(Server { child, job, found });
@@ -150,5 +155,26 @@ impl Server {
         }
         self.job.stop();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_to_a_folder_that_is_gone_is_not_a_missing_program_file() {
+        let place = std::env::temp_dir().join(format!("скала папка {}", std::process::id()));
+        let (disk, link) = (place.join("отключённый диск"), place.join("SkalaSlides"));
+        assert!(usable(&disk).is_ok(), "новую папку программа создаёт сама");
+        assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&disk).stdout(Stdio::null()).status().unwrap().success());
+        assert!(usable(&link).is_ok(), "ссылка на живую папку годится");
+        fs::remove_dir(&disk).unwrap();
+        let answer = Server::start(&link).err().map(|t| t.story());
+        fs::remove_dir(&link).unwrap();
+        fs::remove_dir(&place).unwrap();
+        let (title, text) = answer.expect("папки нет, а сервер запустился");
+        assert_eq!(title, "Не открывается папка");
+        assert_eq!(text.lines().next(), link.to_str());
     }
 }

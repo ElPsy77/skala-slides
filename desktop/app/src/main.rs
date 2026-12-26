@@ -99,6 +99,7 @@ fn splash_action(app: AppHandle, name: String) {
         "retry" => begin(&app, false),
         "take" => begin(&app, true),
         "log" => open(&app.state::<Shell>().home.join("logs")),
+        "folder" => open(&app.state::<Shell>().home),
         _ => leave(&app, None),
     }
 }
@@ -322,7 +323,12 @@ fn fail(app: &AppHandle, t: &Trouble) {
     shell.log(&format!("сервер не запустился: {t:?}"));
     let (title, text) = t.story();
     shell.give_up_trial(&title.to_lowercase());
-    shell.say(title, &text, &[("retry", "Попробовать снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")]);
+    let actions: Actions = match t {
+        // Сама SkalaSlides открылась, иначе не было бы и окна: в ней человек увидит ту папку, которая не открывается.
+        Trouble::Folder(_) => &[("retry", "Попробовать снова"), ("folder", "Показать в Проводнике"), ("quit", "Закрыть")],
+        _ => &[("retry", "Попробовать снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")],
+    };
+    shell.say(title, &text, actions);
 }
 
 /// Следит, жив ли сервер. Сам его по кругу не перезапускает: причина от этого не исчезнет.
@@ -424,11 +430,38 @@ fn root() -> Option<PathBuf> {
     None
 }
 
+/// Окна не будет, поэтому и страницу запуска показать негде: говорим обычным сообщением Windows.
+fn no_window(home: &Path, why: &str, code: i32) -> ! {
+    log::write(home, &format!("окно не создаётся: {why}"));
+    if win::ask(
+        "Окно программы не открылось. Чаще всего не хватает бесплатного компонента Microsoft Edge WebView2: в Windows 11 он обычно есть.\n\nСкачать его с сайта Microsoft? После установки откройте «Скалу» снова. Презентации на месте.",
+    ) {
+        let _ = Command::new("explorer.exe").arg("https://go.microsoft.com/fwlink/p/?LinkId=2124703").spawn();
+    }
+    std::process::exit(code);
+}
+
+/// Без чего окно не создаётся: своя папка в папке данных и WebView2. Версия здесь ни при чём, поэтому код 0:
+/// с другим запускатель посоветовал бы переустановить программу или вернул бы прежнюю.
+fn check_ground(home: &Path) {
+    if let Err(t) = server::usable(home).and_then(|()| server::usable(&home.join("webview"))) {
+        let (title, text) = t.story();
+        win::tell(&format!("{title}\n{text}"));
+        std::process::exit(0);
+    }
+    if let Err(e) = tauri::webview_version() {
+        no_window(home, &e.to_string(), 0); // иначе то же самое, но по-английски, скажет Tauri
+    }
+}
+
 fn main() {
     let (root, home) = (root(), server::home());
     let leave_now = env::args().any(|a| a == "--quit");
     // Замок держим до конца: по нему запускатель и установщик узнают, что окно открыто.
     let _open = root.as_deref().filter(|_| !leave_now).map(|r| Only::claim(&format!("skala-window-{}", win::short_name(r))));
+    if !leave_now {
+        check_ground(&home);
+    }
     let shell = Shell {
         port: Arc::new(AtomicU16::new(0)),
         settings: Mutex::new(Settings::load(&home)),
@@ -476,7 +509,11 @@ fn main() {
             if leave_now {
                 std::process::exit(0); // просили закрыть, а закрывать нечего
             }
-            window::open(app.handle())?;
+            if let Err(e) = window::open(app.handle()) {
+                let shell = app.state::<Shell>();
+                shell.give_up_trial("не создаётся её окно");
+                no_window(&shell.home, &e.to_string(), 2);
+            }
             begin(app.handle(), false);
             Ok(())
         })
@@ -491,14 +528,6 @@ fn main() {
         .build(context);
     match built {
         Ok(app) => app.run(|_, _| {}),
-        Err(e) => {
-            log::write(&server::home(), &format!("окно не создаётся: {e}"));
-            if win::ask(
-                "Окно программы не открылось. Чаще всего не хватает бесплатного компонента Microsoft Edge WebView2: в Windows 11 он обычно есть.\n\nСкачать его с сайта Microsoft? После установки откройте «Скалу» снова. Презентации на месте.",
-            ) {
-                let _ = Command::new("explorer.exe").arg("https://go.microsoft.com/fwlink/p/?LinkId=2124703").spawn();
-            }
-            std::process::exit(2);
-        }
+        Err(e) => no_window(&server::home(), &e.to_string(), 2),
     }
 }
