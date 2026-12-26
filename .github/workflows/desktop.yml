@@ -163,7 +163,8 @@ jobs:
           path: ~/.cargo/registry
           key: cargo-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Библиотеки
-        run: pip install --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt -r server/requirements-pack.txt
+        run: |
+          pip install --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt -r server/requirements-pack.txt
       - name: Две версии с пробным ключом и сайт с ними
         run: python desktop/trial/make.py
       # Все сценарии до конца, даже если один упал: так за один запуск видно всё сразу.
