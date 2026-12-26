@@ -282,7 +282,11 @@ fn begin(app: &AppHandle, take: bool) {
             }
             shell.say("", "Закрываю программу в браузере…", &[]);
             if !server::ask_to_quit(&shell.home, found.port) {
-                return shell.say("Программа в браузере не закрылась", "Закройте её сами: на её главной странице меню «⋯», «Завершить работу».", &[("take", "Попробовать снова"), ("quit", "Закрыть")]);
+                return shell.say(
+                    "Программа в браузере не закрылась",
+                    "Закройте её сами: на её главной странице меню «⋯», «Завершить работу».",
+                    &[("take", "Попробовать снова"), ("quit", "Закрыть")],
+                );
             }
         }
         let slow = app.clone();
@@ -333,7 +337,9 @@ fn watch(app: &AppHandle) {
             hall::close(&app);
             let (title, text) = match (code, Trouble::Stopped(code, String::new()).story()) {
                 (0, _) => ("Программу закрыли", "Её завершили в другом окне. Презентации сохранены."),
-                (_, ("Не хватает оперативной памяти", _)) => ("Не хватило оперативной памяти", "Программа остановилась. Закройте лишние программы и откройте её снова: правки сохранены."),
+                (_, ("Не хватает оперативной памяти", _)) => {
+                    ("Не хватило оперативной памяти", "Программа остановилась. Закройте лишние программы и откройте её снова: правки сохранены.")
+                }
                 _ => ("Программа неожиданно остановилась", "Правки сохранены: откройте её снова и продолжайте с того же места."),
             };
             shell.say(title, text, &[("retry", "Открыть снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")]);
@@ -435,13 +441,30 @@ fn main() {
         context.config_mut().identifier.push_str(&format!(".{}", win::short_name(&shell.home)));
     }
     let built = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if args.iter().any(|a| a == "--quit") { close(app) } else { window::show(app) }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| if args.iter().any(|a| a == "--quit") { close(app) } else { window::show(app) }))
         .manage(shell)
         .invoke_handler(tauri::generate_handler![
-            about, close_hall, closing, news_seen, open_folder, open_hall, quit, ready, restart_server, save_file, settings, show_saved, splash, splash_action, updates,
-            updates_apply, updates_check, updates_get, updates_remove, updates_stop, zoom
+            about,
+            close_hall,
+            closing,
+            news_seen,
+            open_folder,
+            open_hall,
+            quit,
+            ready,
+            restart_server,
+            save_file,
+            settings,
+            show_saved,
+            splash,
+            splash_action,
+            updates,
+            updates_apply,
+            updates_check,
+            updates_get,
+            updates_remove,
+            updates_stop,
+            zoom
         ])
         .setup(move |app| {
             if leave_now {
@@ -464,7 +487,9 @@ fn main() {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
             log::write(&server::home(), &format!("окно не создаётся: {e}"));
-            if win::ask("Окно программы не открылось. Чаще всего не хватает бесплатного компонента Microsoft Edge WebView2: в Windows 11 он обычно есть.\n\nСкачать его с сайта Microsoft? После установки откройте «Скалу» снова. Презентации на месте.") {
+            if win::ask(
+                "Окно программы не открылось. Чаще всего не хватает бесплатного компонента Microsoft Edge WebView2: в Windows 11 он обычно есть.\n\nСкачать его с сайта Microsoft? После установки откройте «Скалу» снова. Презентации на месте.",
+            ) {
                 let _ = Command::new("explorer.exe").arg("https://go.microsoft.com/fwlink/p/?LinkId=2124703").spawn();
             }
             std::process::exit(2);

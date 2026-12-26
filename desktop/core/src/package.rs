@@ -92,10 +92,7 @@ impl Shelf {
     /// Версии, которые можно запустить.
     pub fn here(&self) -> Vec<Version> {
         let Ok(list) = fs::read_dir(&self.0) else { return Vec::new() };
-        list.flatten()
-            .filter(|d| d.path().join(WINDOW).is_file() && d.path().join(LIST).is_file())
-            .filter_map(|d| d.file_name().to_str()?.parse().ok())
-            .collect()
+        list.flatten().filter(|d| d.path().join(WINDOW).is_file() && d.path().join(LIST).is_file()).filter_map(|d| d.file_name().to_str()?.parse().ok()).collect()
     }
 
     /// Подпись и каждый файл версии, которая уже на диске.
@@ -179,7 +176,6 @@ impl Shelf {
     pub fn remove(&self, version: &Version) -> io::Result<()> {
         clear(&self.folder(version))
     }
-
 }
 
 fn clear(folder: &Path) -> io::Result<()> {
@@ -202,10 +198,7 @@ pub(crate) mod testing {
     impl Archive {
         /// Архив версии так, как его делает desktop/build.py.
         pub fn new(version: &str, owner: &Owner, files: &[(&str, &[u8])]) -> Archive {
-            let sums: serde_json::Map<_, _> = files
-                .iter()
-                .map(|(name, data)| (name.to_string(), serde_json::json!([data.len(), hex(Sha256::digest(data))])))
-                .collect();
+            let sums: serde_json::Map<_, _> = files.iter().map(|(name, data)| (name.to_string(), serde_json::json!([data.len(), hex(Sha256::digest(data))]))).collect();
             let list = serde_json::json!({ "version": version, "channel": "stable", "date": "2026-12-27", "data": 1, "files": sums }).to_string();
             let seal = owner.sign(list.as_bytes());
             let mut all: Vec<(String, Vec<u8>)> = files.iter().map(|(n, d)| (n.to_string(), d.to_vec())).collect();
@@ -254,7 +247,12 @@ mod tests {
         let (shelf, keys) = (Shelf::new(&t), owner.keys());
         let archive = Archive::new("1.3.0", &owner, FILES).save(&t.join("a.zip"));
         let mut seen = Vec::new();
-        let p = shelf.unpack(&archive, &v("1.3.0"), &keys, &mut |a, b| { seen.push((a, b)); true }).unwrap();
+        let p = shelf
+            .unpack(&archive, &v("1.3.0"), &keys, &mut |a, b| {
+                seen.push((a, b));
+                true
+            })
+            .unwrap();
         assert_eq!((p.data, p.date.as_str(), seen.last()), (1, "2026-12-27", Some(&(12, 12))));
         assert_eq!(shelf.here(), [v("1.3.0")]);
         assert_eq!(fs::read(shelf.folder(&v("1.3.0")).join("server/_internal/python.dll")).unwrap(), b"python");

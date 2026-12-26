@@ -28,7 +28,10 @@ pub enum Trouble {
     Signature,
     Damaged(String),
     Internet(String),
-    Space { need: u64, free: u64 },
+    Space {
+        need: u64,
+        free: u64,
+    },
     Disk(io::Error),
     /// Версия не прочитает нынешние презентации.
     Data,

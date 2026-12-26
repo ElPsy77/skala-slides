@@ -17,20 +17,14 @@ use windows_sys::Win32::{
     Storage::FileSystem::GetDiskFreeSpaceExW,
     System::{
         JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
             SetInformationJobObject, TerminateJobObject,
         },
         Registry::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegOpenKeyExW, RegSetValueExW},
         SystemInformation::GetLocalTime,
-        Threading::{
-            CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenProcess,
-            PROCESS_SYNCHRONIZE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
-        },
+        Threading::{CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForMultipleObjects, WaitForSingleObject},
     },
-    UI::WindowsAndMessaging::{
-        IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
-    },
+    UI::WindowsAndMessaging::{IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW},
 };
 
 fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
@@ -61,14 +55,7 @@ impl Job {
             let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             // SAFETY: размер и вид структуры соответствуют друг другу.
-            let done = unsafe {
-                SetInformationJobObject(
-                    job.as_raw_handle(),
-                    JobObjectExtendedLimitInformation,
-                    (&raw const limits).cast(),
-                    size_of_val(&limits) as u32,
-                )
-            };
+            let done = unsafe { SetInformationJobObject(job.as_raw_handle(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32) };
             if done == 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -169,25 +156,13 @@ pub fn stamp() -> String {
 pub fn tell(text: &str) {
     // SAFETY: строки заканчиваются нулём и живут до конца вызова.
     unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            wide(text).as_ptr(),
-            wide("Скала").as_ptr(),
-            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
-        );
+        MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Скала").as_ptr(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     }
 }
 
 pub fn ask(text: &str) -> bool {
     // SAFETY: строки заканчиваются нулём и живут до конца вызова.
-    let answer = unsafe {
-        MessageBoxW(
-            std::ptr::null_mut(),
-            wide(text).as_ptr(),
-            wide("Скала").as_ptr(),
-            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND,
-        )
-    };
+    let answer = unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Скала").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) };
     answer == IDYES
 }
 
@@ -209,14 +184,7 @@ pub fn show_version(version: &str) {
 pub fn free_space(folder: &std::path::Path) -> Option<u64> {
     let mut free = 0u64;
     // SAFETY: путь заканчивается нулём, лишние ответы не просим.
-    let done = unsafe {
-        GetDiskFreeSpaceExW(
-            wide(folder).as_ptr(),
-            &raw mut free,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
+    let done = unsafe { GetDiskFreeSpaceExW(wide(folder).as_ptr(), &raw mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
     (done != 0).then_some(free)
 }
 
@@ -230,12 +198,7 @@ mod tests {
 
     /// Долгая и тихая программа, которая есть в любой Windows.
     fn sleeper() -> Child {
-        Command::new(r"C:\Windows\System32\ping.exe")
-            .args(["-n", "60", "127.0.0.1"])
-            .stdout(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .unwrap()
+        Command::new(r"C:\Windows\System32\ping.exe").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap()
     }
 
     #[test]

@@ -2,8 +2,27 @@ use std::{env, fs, path::Path};
 
 /// Команды, которые вообще существуют. Кому какая доступна, решают файлы в capabilities.
 const COMMANDS: &[&str] = &[
-    "about", "closing", "close_hall", "news_seen", "open_folder", "open_hall", "quit", "ready", "restart_server", "save_file", "settings", "show_saved",
-    "splash", "splash_action", "updates", "updates_apply", "updates_check", "updates_get", "updates_remove", "updates_stop", "zoom",
+    "about",
+    "closing",
+    "close_hall",
+    "news_seen",
+    "open_folder",
+    "open_hall",
+    "quit",
+    "ready",
+    "restart_server",
+    "save_file",
+    "settings",
+    "show_saved",
+    "splash",
+    "splash_action",
+    "updates",
+    "updates_apply",
+    "updates_check",
+    "updates_get",
+    "updates_remove",
+    "updates_stop",
+    "zoom",
 ];
 
 fn main() {

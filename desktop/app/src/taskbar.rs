@@ -7,7 +7,9 @@ use tauri::WebviewWindow;
 use windows::{
     Win32::{
         Foundation::PROPERTYKEY,
-        Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand, PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource},
+        Storage::EnhancedStorage::{
+            PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand, PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
+        },
         System::Com::StructuredStorage::PROPVARIANT,
         UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
     },

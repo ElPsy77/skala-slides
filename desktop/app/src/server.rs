@@ -33,10 +33,7 @@ pub struct Found {
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("SKALA_HOME")
-        .filter(|x| !x.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join("SkalaSlides"))
+    std::env::var_os("SKALA_HOME").filter(|x| !x.is_empty()).map(PathBuf::from).unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join("SkalaSlides"))
 }
 
 fn same_folder(a: &Path, b: &Path) -> bool {

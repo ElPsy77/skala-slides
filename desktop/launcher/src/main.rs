@@ -123,7 +123,9 @@ fn start(root: &Path) -> ExitCode {
                 let spare = state.previous.clone().filter(|p| *p != version && shelf.here().contains(p));
                 match (broken, spare) {
                     (false, _) => return ExitCode::SUCCESS,
-                    (true, Some(p)) if win::ask(&format!("«Скала» не открылась.\n\nОткрыть прежнюю версию, {p}? Презентации останутся на месте.")) => state.begin(p),
+                    (true, Some(p)) if win::ask(&format!("«Скала» не открылась.\n\nОткрыть прежнюю версию, {p}? Презентации останутся на месте.")) => {
+                        state.begin(p)
+                    }
                     _ => {
                         win::tell("«Скала» не открылась. Установите её заново: скачайте Skala-Setup-x64.exe со страницы программы на GitHub. Презентации останутся на месте.");
                         return ExitCode::FAILURE;
@@ -152,8 +154,8 @@ fn closed_early(child: &mut Child) -> bool {
 
 /// Просит открытую программу закрыться и ждёт, пока она сохранит правки и остановит сервер.
 fn close(root: &Path) -> ExitCode {
-    let name = lock(root, "window");
-    let gone = || Only::claim(&name).is_some();
+    let names = [lock(root, "window"), lock(root, "launcher")];
+    let gone = || names.iter().all(|n| Only::claim(n).is_some());
     if gone() {
         return ExitCode::SUCCESS;
     }

@@ -38,10 +38,19 @@ pub enum Phase {
     /// Узнаём, что нового.
     Looking,
     /// Скачиваем и проверяем.
-    Getting { version: Version, done: u64, total: u64, checking: bool },
+    Getting {
+        version: Version,
+        done: u64,
+        total: u64,
+        checking: bool,
+    },
     /// Версия на диске, проверена, можно переключаться.
-    Ready { version: Version },
-    Trouble { text: String },
+    Ready {
+        version: Version,
+    },
+    Trouble {
+        text: String,
+    },
 }
 
 /// Строка в истории версий.
@@ -88,7 +97,16 @@ impl Updates {
         let keys = Keys::built_in();
         // Прошлый список нужен без интернета: в нём описания версий. Подпись проверяем и у него.
         let feed = fs::read_to_string(home.join("updates/versions.json")).ok().and_then(|t| Feed::open(&t, &keys).ok()).unwrap_or_default();
-        Updates { root, home: home.into(), keys, source: Source::built_in(), phase: Mutex::default(), stop: AtomicBool::new(false), feed: Mutex::new(feed), checked: AtomicU64::new(0) }
+        Updates {
+            root,
+            home: home.into(),
+            keys,
+            source: Source::built_in(),
+            phase: Mutex::default(),
+            stop: AtomicBool::new(false),
+            feed: Mutex::new(feed),
+            checked: AtomicU64::new(0),
+        }
     }
 
     fn enabled(&self) -> bool {
