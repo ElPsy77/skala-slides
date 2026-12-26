@@ -277,7 +277,7 @@ fn begin(app: &AppHandle, take: bool) {
         if let Some(found) = server::find(&shell.home) {
             if !take {
                 shell.log(&format!("уже открыта версия {} на порту {}", found.version, found.port));
-                let text = format!("Это версия {}, её запустили файлом start. Чтобы продолжить в этом окне, ту копию нужно закрыть. Презентации сохранены, а вкладка в браузере ещё пригодится: в ней всё останется на месте.", found.version);
+                let text = format!("Это версия {}, её открыли файлом start. Чтобы продолжить в этом окне, ту копию нужно закрыть. Презентации сохранены.", found.version);
                 return shell.say("Скала уже открыта в браузере", &text, &[("take", "Закрыть её и продолжить здесь"), ("quit", "Не открывать")]);
             }
             shell.say("", "Закрываю программу в браузере…", &[]);
@@ -464,7 +464,9 @@ fn main() {
         Ok(app) => app.run(|_, _| {}),
         Err(e) => {
             log::write(&server::home(), &format!("окно не создаётся: {e}"));
-            win::tell("Окно программы не открылось. Чаще всего не хватает компонента Microsoft Edge WebView2: установите «Скалу» заново, установщик его добавит. Презентации останутся на месте.");
+            if win::ask("Окно программы не открылось. Чаще всего не хватает бесплатного компонента Microsoft Edge WebView2: в Windows 11 он обычно есть.\n\nСкачать его с сайта Microsoft? После установки откройте «Скалу» снова. Презентации на месте.") {
+                let _ = Command::new("explorer.exe").arg("https://go.microsoft.com/fwlink/p/?LinkId=2124703").spawn();
+            }
             std::process::exit(2);
         }
     }

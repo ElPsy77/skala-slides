@@ -101,11 +101,13 @@ function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
 }
 
 const LATER = "skala:later";
-/** Человек нажал «Позже»: об этой же версии напоминаем не раньше чем через сутки. Кнопка вверху остаётся. */
+/** Человек нажал «Позже»: об этой же версии напоминаем не раньше чем через сутки. Кнопка вверху остаётся.
+ *  А с версии, с которой он ушёл сам, не напоминаем вовсе. */
+const postpone = (version: string, forever = false) => localStorage.setItem(LATER, JSON.stringify({ version, until: forever ? null : Date.now() + 86_400_000 }));
 function postponed(version: string): boolean {
   try {
     const x = JSON.parse(localStorage.getItem(LATER) ?? "null");
-    return x?.version === version && Date.now() - x.at < 86_400_000;
+    return x?.version === version && (x.until === null || Date.now() < x.until);
   } catch {
     return false;
   }
@@ -122,6 +124,7 @@ export function Home() {
   const [gone, setGone] = useState(false);
   const [open, setOpen] = useState<Window>("");
   const { updates, look } = useUpdates();
+  const [calm, setCalm] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const close = () => setOpen("");
   useFonts(["Arial", "Montserrat", ...(cards ?? []).map((c) => c.cover?.style?.font ?? "Arial")]);
@@ -147,13 +150,17 @@ export function Home() {
   useEffect(() => {
     if (!cards || !desktop) return;
     // Презентации прочитаны, страница на экране: новая версия себя показала. Потом смотрим, нет ли ещё новее.
-    void reportReady().then(() => desktop!.check(false)).then(look).catch(() => {});
+    void reportReady().then((news) => {
+      if (news?.outcome === "returned") postpone(news.from, true);
+      setCalm(!news); // человеку уже есть что прочитать: предложение обновиться подождёт
+      return desktop!.check(false);
+    }).then(look).catch(() => {});
   }, [!!cards]);
   useEffect(() => {
-    if (updates?.offer && !open && !busy && !postponed(updates.offer)) setOpen("update");
-  }, [updates?.offer]);
+    if (calm && updates?.offer && !open && !busy && !postponed(updates.offer)) setOpen("update");
+  }, [calm, updates?.offer]);
   const later = () => {
-    if (updates?.offer) localStorage.setItem(LATER, JSON.stringify({ version: updates.offer, at: Date.now() }));
+    if (updates?.offer) postpone(updates.offer);
     close();
   };
 

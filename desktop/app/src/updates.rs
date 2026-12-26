@@ -164,9 +164,15 @@ impl Updates {
             *phase = Phase::Looking;
         }
         self.set(match self.refresh() {
-            Err(e) if asked => Phase::Trouble { text: e.to_string() },
-            _ => Phase::Idle, // без интернета программа молчит и работает дальше
+            Ok(()) => Phase::Idle,
+            Err(e) => self.trouble(&e).filter(|_| asked).unwrap_or_default(), // сама о неудаче не говорит: без интернета программа работает дальше
         });
+    }
+
+    /// Человеку: что делать. В журнал: точная причина.
+    fn trouble(&self, e: &Trouble) -> Option<Phase> {
+        crate::log::write(&self.home, &format!("обновление: {e:?}"));
+        (!matches!(e, Trouble::Stopped)).then(|| Phase::Trouble { text: e.to_string() })
     }
 
     fn refresh(&self) -> Result<()> {
@@ -197,8 +203,7 @@ impl Updates {
     pub fn get(&self, version: &Version) {
         self.set(match self.prepare(version) {
             Ok(()) => Phase::Ready { version: version.clone() },
-            Err(Trouble::Stopped) => Phase::Idle,
-            Err(e) => Phase::Trouble { text: e.to_string() },
+            Err(e) => self.trouble(&e).unwrap_or_default(),
         });
     }
 

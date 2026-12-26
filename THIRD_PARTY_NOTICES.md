@@ -20,6 +20,25 @@
 
 **Слова гимна Казахстана** в тестах: официальный текст и то, что услышала программа. Сама запись в репозиторий не входит.
 
+## Едет внутри программы для Windows
+
+Это всё, что лежит в `Skala-Setup-x64.exe` и в обновлениях. Полные тексты лицензий кладёт рядом с программой сама сборка: папка `licenses` в папке версии, в программе «Настройки», «Лицензии».
+
+| Что | Зачем | Лицензия |
+| --- | --- | --- |
+| Python и пакеты из таблицы ниже, кроме библиотек NVIDIA и инструментов разработки | сервер программы | у каждого своя, см. таблицу |
+| загрузчик PyInstaller | запускает сервер без установленного Python | GPL 2 с исключением: на саму программу не распространяется |
+| Tauri, WRY, TAO и около трёхсот библиотек Rust | окно, обновление, подпись | в основном MIT или Apache 2.0; cssparser, cssparser-macros, dtoa-short, option-ext, selectors: MPL 2.0 |
+| библиотеки Microsoft Visual C++ (`msvcp140.dll`, `vcruntime140.dll`) | нужны движку распознавания | условия Microsoft для распространяемых файлов |
+| FFmpeg 9.1 внутри пакета av | читает MP3, M4A и другие записи | LGPL 3 или новее |
+| библиотеки рядом с FFmpeg | кодеки и служебное | LAME: LGPL 2; libiconv, FriBidi: LGPL 2.1; libstdc++, libgcc: GPL 3 с исключением для готовых программ; dav1d, SVT-AV1, libvpx, Opus, WebP, libvmaf: BSD; HarfBuzz, oneVPL, winpthreads: MIT; FreeType: FTL; libass: ISC; libunibreak, zlib: zlib |
+
+**FFmpeg.** Программа использует его без изменений, отдельными файлами в `server\_internal\av.libs`: их можно заменить своей сборкой с теми же именами. Исходники: [ffmpeg.org](https://ffmpeg.org/download.html), сценарий, которым собраны эти файлы: [PyAV-Org/pyav-ffmpeg](https://github.com/PyAV-Org/pyav-ffmpeg).
+
+**x264 и x265 не раздаются.** В пакете av лежат эти кодировщики видео под GPL. Программе они не нужны: она только читает звук. При сборке вместо них кладётся пустышка с теми же именами (`desktop/silent`), это проверяет `desktop/check_server.py`.
+
+**Библиотеки NVIDIA не раздаются.** Программа скачивает их с PyPI сама, если человек нажмёт «Ускорить на видеокарте», или берёт из прежней установки.
+
 ## Скачивается при установке
 
 В репозитории этого нет: установщик берёт файлы с официальных страниц авторов, и вы получаете их на условиях авторов.
@@ -43,6 +62,7 @@
 | MPL 2.0 | certifi |
 | PSF 2.0 | typing-extensions |
 | MIT-CMU | pillow |
+| только для сборки программы для Windows | altgraph, pefile (MIT); pywin32-ctypes (BSD); pyinstaller, pyinstaller-hooks-contrib (GPL 2 с исключением для собранных программ); setuptools (MIT) |
 | Лицензия NVIDIA, не открытая | nvidia-cublas, nvidia-cuda-nvrtc, nvidia-cuda-runtime, nvidia-cudnn-cu13, nvidia-cufft, nvidia-curand, nvidia-nvjitlink |
 
 - Пакеты NVIDIA ставятся, только если в компьютере есть подходящая видеокарта. Раздавать их вместе со своей сборкой программы без разрешения NVIDIA нельзя.

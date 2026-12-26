@@ -107,6 +107,7 @@ fn start(root: &Path) -> ExitCode {
                 }
                 let _ = state.save(root);
                 if state.current.as_ref() == Some(&version) {
+                    win::show_version(&version.to_string());
                     return ExitCode::SUCCESS;
                 }
             }

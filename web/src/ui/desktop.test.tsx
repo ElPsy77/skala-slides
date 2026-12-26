@@ -86,6 +86,29 @@ test("«Позже» убирает окно на сутки, но кнопка 
   expect(box.querySelector("dialog")).toBeNull();
 });
 
+test.each([
+  ["вернулся с 1.3.0", { from: "1.3.0", to: "1.2.0", outcome: "returned" }],
+  ["новая не заработала", { from: "1.2.0", to: "1.3.1", outcome: "failed", why: "" }],
+])("человек только что %s: окно с предложением обновиться не выскакивает", async (_, news) => {
+  answers.about = { version: "1.2.0", installed: true, news };
+  await show(<Home />);
+  expect(box.querySelector("dialog")).toBeNull();
+  expect(button("Обновить до 1.3.0")).toBeTruthy();
+  expect(asked("news_seen").length).toBe(1);
+});
+
+test("версию, с которой ушли, программа сама больше не предлагает", async () => {
+  answers.about = { version: "1.2.0", installed: true, news: { from: "1.3.0", to: "1.2.0", outcome: "returned" } };
+  await show(<Home />);
+  answers.about = { version: "1.2.0", installed: true, news: null };
+  await act(async () => root.unmount());
+  root = createRoot(box);
+  vi.setSystemTime(Date.now() + 40 * 86_400_000);
+  await show(<Home />);
+  expect(box.querySelector("dialog")).toBeNull();
+  vi.useRealTimers();
+});
+
 test("обновление: скачать, дождаться проверки, сохранить правки и только потом сменить версию", async () => {
   await show(<Home />);
   answers.updates = { ...LIST, phase: { kind: "ready", version: "1.3.0" } };

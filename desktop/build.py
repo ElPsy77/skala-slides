@@ -1,7 +1,7 @@
 """Сборка настольной версии. Что делает каждый шаг, см. docs/desktop.md.
 
-    python desktop/build.py server     сервер вместе с Python (PyInstaller)
     python desktop/build.py window     окно и запускатель (cargo)
+    python desktop/build.py server     сервер вместе с Python (PyInstaller)
     python desktop/build.py folder     папка версии: окно, сервер, лицензии и files.json со списком файлов
     python desktop/build.py archive    архив для обновления
     python desktop/build.py setup      установщик (нужен NSIS)
@@ -21,6 +21,8 @@ import time
 import zipfile
 from pathlib import Path
 
+import licenses
+
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 OUT = Path(os.environ.get("SKALA_OUT") or Path.home() / "SkalaSlides" / "build" / "out")
@@ -39,7 +41,7 @@ def server() -> None:
     # Чистый PATH: иначе PyInstaller берёт библиотеки Visual C++ из первой попавшейся программы, например из Java.
     windows = os.environ["SystemRoot"]
     clean = os.pathsep.join([str(Path(sys.executable).parent), str(Path(windows, "System32")), windows])
-    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean)
+    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--distpath", OUT, "--workpath", OUT / "work", DESKTOP / "server" / "skala-server.spec", PATH=clean, SKALA_SILENT=str(_target() / "skala_silent.dll"))
 
 
 def window() -> None:
@@ -64,6 +66,7 @@ def folder() -> None:
     shutil.copy2(_target() / "skala-launcher.exe", FOLDER / "launcher.exe")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(ROOT / name, FOLDER / name)
+    licenses.write(FOLDER / "licenses")
     files = {f.relative_to(FOLDER).as_posix(): [f.stat().st_size, _digest(f)] for f in sorted(FOLDER.rglob("*")) if f.is_file()}
     about = {"version": VERSION, "channel": "beta" if "-" in VERSION else "stable", "date": time.strftime("%Y-%m-%d"), "data": DATA_FORMAT, "files": files}
     (FOLDER / "files.json").write_text(json.dumps(about, ensure_ascii=False, indent=0), encoding="utf-8", newline="\n")
@@ -80,10 +83,23 @@ def archive() -> None:
     print(f"{ARCHIVE}: {ARCHIVE.stat().st_size / 1e6:.0f} МБ, SHA-256 {_digest(ARCHIVE)}")
 
 
-STEPS = {"server": server, "window": window, "folder": folder, "archive": archive}
+def _makensis() -> str:
+    places = [os.environ.get("MAKENSIS"), shutil.which("makensis"), Path.home() / "SkalaSlides/build/nsis/makensis.exe", r"C:\Program Files (x86)\NSIS\makensis.exe"]
+    return next((str(p) for p in places if p and Path(p).is_file()), None) or sys.exit("Нужен NSIS 3: https://nsis.sourceforge.io. Путь к makensis.exe можно дать в переменной MAKENSIS.")
+
+
+def setup() -> None:
+    """Установщик кладёт ту же папку версии, что и обновление."""
+    numbers = ".".join((*re.findall(r"\d+", VERSION), "0", "0")[:4])
+    out = OUT / "Skala-Setup-x64.exe"
+    run(_makensis(), "/V2", "/WX", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DNUMBERS={numbers}", f"/DSOURCE={FOLDER}", f"/DOUTFILE={out}", DESKTOP / "installer" / "setup.nsi")
+    print(f"{out}: {out.stat().st_size / 1e6:.0f} МБ, SHA-256 {_digest(out)}")
+
+
+STEPS = {"window": window, "server": server, "folder": folder, "archive": archive, "setup": setup}
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["server", "window", "folder"]:
+    for step in sys.argv[1:] or ["window", "server", "folder"]:
         started = time.time()
         STEPS[step]()
         print(f"{step}: {time.time() - started:.0f} с", flush=True)

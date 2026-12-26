@@ -21,6 +21,7 @@ use windows_sys::Win32::{
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
             SetInformationJobObject, TerminateJobObject,
         },
+        Registry::{HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegOpenKeyExW, RegSetValueExW},
         SystemInformation::GetLocalTime,
         Threading::{
             CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenProcess,
@@ -188,6 +189,20 @@ pub fn ask(text: &str) -> bool {
         )
     };
     answer == IDYES
+}
+
+/// Версия в «Установленных приложениях» Windows. Раздел создал установщик; нет его, значит, программу не устанавливали.
+pub fn show_version(version: &str) {
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SkalaSlides";
+    let (key, value) = (wide(KEY), wide(version));
+    let mut handle = std::ptr::null_mut();
+    // SAFETY: строки заканчиваются нулём, размер данных указан в байтах, раздел закрываем сами.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_SET_VALUE, &raw mut handle) == 0 {
+            RegSetValueExW(handle, wide("DisplayVersion").as_ptr(), 0, REG_SZ, value.as_ptr().cast(), (value.len() * 2) as u32);
+            RegCloseKey(handle);
+        }
+    }
 }
 
 /// Сколько места осталось на диске, где лежит папка. None: Windows не ответила.

@@ -59,11 +59,12 @@ export function newsText(n: News): string {
 }
 
 /** Главная страница прочитала презентации: сообщаем окну, а потом человеку, если есть новости. */
-export async function reportReady(): Promise<void> {
-  if (!desktop) return;
+export async function reportReady(): Promise<News | null> {
+  if (!desktop) return null;
   await desktop.ready();
   const { news } = await desktop.about();
-  if (!news) return;
+  if (!news) return null;
   toast(newsText(news), { tone: news.outcome === "failed" ? "error" : "info", ms: news.outcome === "failed" ? 30_000 : 8000 });
   await desktop.newsSeen();
+  return news;
 }

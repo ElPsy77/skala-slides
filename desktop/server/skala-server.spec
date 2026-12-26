@@ -33,6 +33,9 @@ a = Analysis(
     ],
     excludes=["tkinter", "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.tools"],
 )
+# Кодировщики видео x264 и x265 под GPL не раздаём: вместо них пустышка с теми же именами, см. desktop/silent.
+silent = os.environ["SKALA_SILENT"]
+a.binaries = [(name, silent if Path(name).name.startswith(("libx264-", "libx265-")) else source, kind) for name, source, kind in a.binaries]
 exe = EXE(
     PYZ(a.pure), a.scripts, [("X utf8", None, "OPTION")],  # как python -X utf8 в start.bat
     exclude_binaries=True, name="skala-server", console=False, icon=str(root / "desktop" / "icons" / "icon.ico"), version=info,

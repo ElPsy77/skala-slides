@@ -1,7 +1,9 @@
 //! Экран для зала: отдельное окно на проекторе. Пульт остаётся в главном окне.
 
+use std::time::{Duration, Instant};
+
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
     window::{Color, Monitor},
 };
 
@@ -46,10 +48,27 @@ pub fn open(app: &AppHandle, id: &str, whole: bool) -> Result<bool, Box<dyn std:
         hall.set_fullscreen_on_monitor(PhysicalPosition::new(f64::from(at.x) + f64::from(size.width) / 2.0, f64::from(at.y) + f64::from(size.height) / 2.0))?;
     }
     hall.show()?;
-    if place.is_some() {
+    if let Some(m) = &place {
         main.set_focus()?; // клавиши и кликер управляют показом из пульта
+        guard(app, &hall, *m.position());
     }
     Ok(place.is_some())
+}
+
+/// Проектор отключился: Windows переносит его окна на оставшийся экран, и зал закрыл бы собой пульт.
+fn guard(app: &AppHandle, hall: &WebviewWindow, place: PhysicalPosition<i32>) {
+    let (app, window, opened) = (app.clone(), hall.clone(), Instant::now());
+    hall.on_window_event(move |event| {
+        if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) || opened.elapsed() < Duration::from_secs(2) {
+            return; // первые мгновения окно само едет на проектор
+        }
+        if window.current_monitor().ok().flatten().is_none_or(|m| *m.position() != place) {
+            close(&app);
+            if let Some(main) = app.get_webview_window(window::LABEL) {
+                let _ = main.eval("window.skalaHallLost?.()");
+            }
+        }
+    });
 }
 
 pub fn close(app: &AppHandle) {
