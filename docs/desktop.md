@@ -123,10 +123,14 @@ npx --yes "@tauri-apps/cli@2" signer generate -w "$env:USERPROFILE\skala-key\ska
 ```
 
 2. Открытый ключ, файл `skala.key.pub`, вписать отдельной строкой в `desktop/updates.pub`. Он не секретный.
-3. Завести на GitHub место для секретов, доступное только выпуску:
+3. Завести на GitHub место для секретов и открыть его только ветке `main`: из любой другой ключ будет не достать.
 
 ```powershell
-gh api -X PUT repos/ElPsy77/skala-slides/environments/release
+gh api -X PUT repos/ElPsy77/skala-slides/environments/release -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+```
+
+```powershell
+gh api -X POST repos/ElPsy77/skala-slides/environments/release/deployment-branch-policies -f name=main -f type=branch
 ```
 
 4. Положить туда закрытый ключ и пароль. Вторая команда спросит пароль сама:
