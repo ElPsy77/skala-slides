@@ -5,7 +5,7 @@ import { projectFromSlides } from "../core/fromSlides";
 import { freeTitle } from "../core/names";
 import { newProject, readProject } from "../core/project";
 import type { Project } from "../core/types";
-import { api, download, errorText, type ProjectCard, type Status } from "../state/api";
+import { api, type DamagedCard, download, errorText, type ProjectCard, type Status } from "../state/api";
 import { desktop } from "../state/desktop";
 import { payload, settled } from "../state/editor";
 import { measure, useFonts } from "../state/fonts";
@@ -100,6 +100,20 @@ function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
   );
 }
 
+/** Файл презентации испорчен: диск, сбой питания. Молчать об этом нельзя, а починить программа может только из копии. */
+function Damaged({ card, onChange }: { card: DamagedCard; onChange: () => void }) {
+  const act = (work: () => Promise<unknown>, done: string) => () => void work().then(() => { toast(done); onChange(); }, (e) => toast(errorText(e), { tone: "error" }));
+  const name = card.title ? `презентации «${card.title}»` : "одной презентации";
+  return (
+    <p className="problem" role="alert">
+      <span className="grow">Файл {name} повреждён{card.savedAt ? `. Последняя целая копия: ${when(card.savedAt)}.` : ", и целой копии у неё нет. Файл остался в папке с презентациями."}</span>
+      {card.savedAt
+        ? <Button onClick={act(() => api.repair(card.id), `Презентация возвращена из копии: ${when(card.savedAt)}`)}>Вернуть из копии</Button>
+        : <Button onClick={act(() => api.remove(card.id), "Повреждённый файл убран в корзину")}>Убрать в корзину</Button>}
+    </p>
+  );
+}
+
 const LATER = "skala:later";
 /** Человек нажал «Позже»: об этой же версии напоминаем не раньше чем через сутки. Кнопка вверху остаётся.
  *  А с версии, с которой он ушёл сам, не напоминаем вовсе. */
@@ -117,6 +131,7 @@ type Window = "" | "phone" | "leave" | "settings" | "update" | "history";
 
 export function Home() {
   const [cards, setCards] = useState<ProjectCard[] | null>(null);
+  const [damaged, setDamaged] = useState<DamagedCard[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
@@ -132,6 +147,9 @@ export function Home() {
   const load = useCallback(() => {
     settled().then(api.projects).then((x) => { setCards(x); setProblem(""); }, (e) => setProblem(errorText(e)));
   }, []);
+  // Для этого сервер перечитывает все файлы, поэтому спрашиваем один раз, а не при каждом возврате в окно.
+  const check = useCallback(() => void api.damaged().then(setDamaged, () => {}), []);
+  useEffect(check, [check]);
   useEffect(() => {
     document.title = "Скала";
     load();
@@ -235,7 +253,8 @@ export function Home() {
         {/* Главная кнопка на экране одна. Пока нет модели, это её загрузка. */}
         <Button kind={status?.asr?.ready === false && !status.remote ? "plain" : "primary"} onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
       </div>
-      {problem && <p className="problem" role="alert">{problem} <Button kind="quiet" onClick={load}>Повторить</Button></p>}
+      {problem && <p className="problem" role="alert"><span className="grow">{problem}</span><Button kind="quiet" onClick={load}>Повторить</Button></p>}
+      {damaged.map((d) => <Damaged key={d.id} card={d} onChange={() => { check(); load(); }} />)}
       {busy && <p className="muted" role="status">{busy}</p>}
       {status && <ModelNotice status={status} onReady={ask}>Слайды из готового текста можно делать уже сейчас.</ModelNotice>}
       {empty && !problem && (

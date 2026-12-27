@@ -51,6 +51,12 @@ export interface ProjectCard {
   slideCount: number | null;
   cover: { lines: string[]; style: Style } | null;
 }
+/** Презентация, файл которой не читается. savedAt: когда снята последняя целая копия; null, если копии нет. */
+export interface DamagedCard {
+  id: string;
+  title: string;
+  savedAt: string | null;
+}
 export interface Status {
   app: string;
   version: string;
@@ -112,6 +118,8 @@ export const api = {
   startSetup: (what: SetupWork["what"]) => call<Setup>("/api/setup", json("POST", { what })),
   stopSetup: () => call<Setup>("/api/setup", { method: "DELETE" }),
   projects: () => call<ProjectCard[]>("/api/projects"),
+  damaged: () => call<DamagedCard[]>("/api/damaged"),
+  repair: (id: string) => call<unknown>(`/api/projects/${id}/repair`, { method: "POST" }),
   project: (id: string) => call<unknown>(`/api/projects/${id}`),
   create: (p: unknown) => call<unknown>("/api/projects", json("POST", p)),
   /** by и turn: какая вкладка сохраняет и который раз; по ним сервер отличает её правки от чужих.
