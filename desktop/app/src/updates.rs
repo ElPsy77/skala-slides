@@ -21,7 +21,7 @@ use skala_core::{
     win,
 };
 
-use crate::settings::Settings;
+use crate::{save, settings::Settings};
 
 /// Сам, без просьбы человека, список версий читаем не чаще, чем раз в шесть часов.
 const REST: u64 = 6 * 3600;
@@ -305,6 +305,17 @@ impl Updates {
         }
     }
 
+    /// Программа удаления всегда от той версии, которая работает: только она знает, что эта версия оставляет после себя.
+    pub fn refresh_remover(&self) {
+        let Some(root) = &self.root else { return };
+        let (own, there) = (Shelf::new(root).folder(&version()).join("uninstall.bin"), root.join("uninstall.exe"));
+        if let Ok(own) = fs::read(own)
+            && fs::read(&there).ok().as_ref() != Some(&own)
+        {
+            let _ = save::replace(&there, &own);
+        }
+    }
+
     pub fn remove(&self, version: &Version) -> Result<()> {
         let Some(root) = self.root.as_deref().filter(|_| *version != crate::updates::version()) else { return Ok(()) };
         Shelf::new(root).remove(version)?;
@@ -314,4 +325,27 @@ impl Updates {
 
 fn fits(data: u32) -> Result<()> {
     if data >= DATA_FORMAT { Ok(()) } else { Err(Trouble::Data) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remover_comes_with_the_version() {
+        let root = std::env::temp_dir().join(format!("скала удаление {}", std::process::id()));
+        let own = Shelf::new(&root).folder(&version());
+        fs::create_dir_all(&own).unwrap();
+        let updates = Updates::new(Some(root.clone()), &root);
+        let after = |there: &str| {
+            fs::write(root.join("uninstall.exe"), there).unwrap();
+            updates.refresh_remover();
+            (fs::read_to_string(root.join("uninstall.exe")).unwrap(), fs::read_dir(&root).unwrap().count())
+        };
+        let absent = after("прежняя"); // в папке версии её нет: прежнюю не трогаем
+        fs::write(own.join("uninstall.bin"), "новая").unwrap();
+        let fresh = after("прежняя");
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!((absent, fresh), (("прежняя".to_owned(), 2), ("новая".to_owned(), 2)));
+    }
 }

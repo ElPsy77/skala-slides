@@ -10,7 +10,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { ASK, DEBUG } from "./port.mjs";
+import { DEBUG, ask } from "./port.mjs";
 
 const [root, song, language = "auto"] = [resolve(process.argv[2] ?? ""), process.argv[3] && resolve(process.argv[3]), process.argv[4]];
 if (!process.argv[2] || !existsSync(join(root, "Skala.exe"))) {
@@ -101,18 +101,27 @@ const home = mkdtempSync(join(tmpdir(), "скала проверка "));
 if (song) spawnSync("cmd", ["/c", "mklink", "/J", join(home, "models"), join(homedir(), "SkalaSlides", "models")]);
 writeFileSync(join(home, "desktop.json"), JSON.stringify({ check: false }));
 
-async function open() {
-  spawn(join(root, "Skala.exe"), [], { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", ...ASK }, stdio: "ignore" });
+async function open(more) {
+  spawn(join(root, "Skala.exe"), [], { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", ...ask(more) }, stdio: "ignore" });
   const page = await attach("127.0.0.1:879", 150_000);
   await until("главная страница", () => page.js("!!document.querySelector('.home h1')"), 30_000);
   return page;
+}
+
+/** К кому обращалось само окно. Журнал браузер дописывает, когда закрывается. */
+const NET = join(home, "сеть.json");
+async function visited() {
+  const { events } = await until("журнал сети", () => JSON.parse(readFileSync(NET, "utf8")));
+  const hosts = events.map((e) => e.params?.url).filter((u) => /^(http|ws)s?:/.test(u)).map((u) => new URL(u).hostname);
+  assert.ok(hosts.includes("127.0.0.1"), "в журнале сети нет даже своего сервера");
+  return [...new Set(hosts)].filter((h) => h !== "127.0.0.1" && !h.endsWith("localhost"));
 }
 
 const TEXT = "Песня рассвета\n\n1 куплет\nУтро встаёт над рекой\nСвет разливается вдаль\n\nПрипев\nРадость моя в Тебе\nВечная песня моя";
 
 async function scenario() {
   const started = Date.now();
-  let page = await open();
+  let page = await open(`--log-net-log="${NET}"`);
   const { version } = await page.js("window.__TAURI__.core.invoke('about')");
   const { current } = JSON.parse(readFileSync(join(root, "state.json"), "utf8"));
   assert.equal(await page.js("fetch('/api/status').then((r) => r.json()).then((s) => s.version)"), version, "у окна и сервера разные версии");
@@ -164,6 +173,8 @@ async function scenario() {
   void page.js("window.skalaClose()").catch(() => {});
   await quiet();
   step("крестик закрывает программу целиком");
+  assert.deepEqual(await visited(), [], "окно само обращалось в интернет");
+  step("само окно ни к кому в интернете не обращалось");
 
   page = await open();
   await until("сохранённая презентация", async () => /Прославление/.test(await page.text()));

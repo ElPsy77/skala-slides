@@ -2,7 +2,7 @@
 
     python desktop/build.py window     окно и запускатель (cargo)
     python desktop/build.py server     сервер вместе с Python (PyInstaller)
-    python desktop/build.py folder     папка версии: окно, сервер, лицензии и files.json со списком файлов
+    python desktop/build.py folder     папка версии: окно, сервер, программа удаления (нужен NSIS), лицензии и files.json
     python desktop/build.py archive    архив для обновления
     python desktop/build.py setup      установщик (нужен NSIS)
 
@@ -68,6 +68,9 @@ def folder() -> None:
     shutil.copytree(OUT / "server", FOLDER / "server")
     shutil.copy2(_target() / "skala-app.exe", FOLDER / "Skala.exe")
     shutil.copy2(_target() / "skala-launcher.exe", FOLDER / "launcher.exe")
+    spare = OUT / "remover.exe"
+    _nsis(spare, f"/DREMOVER={FOLDER / 'uninstall.bin'}")  # не .exe: из папки версии она удалила бы не то, что нужно
+    spare.unlink()
     licenses.write(FOLDER / "licenses")
     files = {f.relative_to(FOLDER).as_posix(): [f.stat().st_size, _digest(f)] for f in sorted(FOLDER.rglob("*")) if f.is_file()}
     about = {"version": VERSION, "channel": "beta" if "-" in VERSION else "stable", "date": time.strftime("%Y-%m-%d"), "data": DATA_FORMAT, "files": files}
@@ -90,11 +93,15 @@ def _makensis() -> str:
     return next((str(p) for p in places if p and Path(p).is_file()), None) or sys.exit("Нужен NSIS 3: https://nsis.sourceforge.io. Путь к makensis.exe можно дать в переменной MAKENSIS.")
 
 
+def _nsis(out: Path, *more: str) -> None:
+    numbers = ".".join((*re.findall(r"\d+", VERSION), "0", "0")[:4])
+    run(_makensis(), "/V2", "/WX", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DNUMBERS={numbers}", f"/DSOURCE={FOLDER}", f"/DOUTFILE={out}", *more, DESKTOP / "installer" / "setup.nsi")
+
+
 def setup(*more: str) -> None:
     """Установщик кладёт ту же папку версии, что и обновление. more: ключи для makensis, ими пользуются пробы."""
-    numbers = ".".join((*re.findall(r"\d+", VERSION), "0", "0")[:4])
     out = OUT / "Skala-Setup-x64.exe"
-    run(_makensis(), "/V2", "/WX", "/INPUTCHARSET", "UTF8", f"/DVERSION={VERSION}", f"/DNUMBERS={numbers}", f"/DSOURCE={FOLDER}", f"/DOUTFILE={out}", *more, DESKTOP / "installer" / "setup.nsi")
+    _nsis(out, *more)
     print(f"{out}: {out.stat().st_size / 1e6:.0f} МБ, SHA-256 {_digest(out)}")
 
 

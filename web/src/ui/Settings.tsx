@@ -67,7 +67,7 @@ export function SettingsDialog({ status, updates, look, onChange, onUpdate, onHi
       <Listening status={status} supplies={supplies} onChange={onChange} />
       <Block title="Где лежат презентации">
         <p className="muted path">{status.home}</p>
-        <p className="muted small">Здесь же записи песен, картинки, прежние версии и модель. Обновление и удаление программы эту папку не трогают.</p>
+        <p className="muted small">Здесь же записи песен, картинки, прежние версии и модель. {desktop ? "При обновлении всё остаётся на месте. При удалении программы презентации, записи и картинки тоже остаются, а про остальное она спросит." : "Обновление и удаление программы эту папку не трогают."}</p>
         {desktop && <div className="row"><Button onClick={() => void desktop!.openFolder("data")}>Открыть папку</Button><Button onClick={() => void desktop!.openFolder("logs")}>Журнал</Button><Button onClick={() => void desktop!.openFolder("licenses")}>Лицензии</Button></div>}
       </Block>
     </Dialog>

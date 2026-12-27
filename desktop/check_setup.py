@@ -150,6 +150,8 @@ def main(setup: Path, song: list[str]) -> None:
         root = Path(about["InstallLocation"])
         assert about["DisplayName"] == "Скала" and MENU.exists()
         step(f"установлена версия {about['DisplayVersion']} за {time.time() - started:.0f} с в {root}")
+        # Обновление кладёт программу удаления из папки версии на место прежней. Раз она та же, всё проверенное ниже верно и для неё.
+        assert (root / "uninstall.exe").read_bytes() == (root / "versions" / about["DisplayVersion"] / "uninstall.bin").read_bytes(), "в папке версии другая программа удаления"
         # На новой Windows библиотек Visual C++ нет, а на машинах GitHub есть: сама программа их отсутствия здесь не заметит.
         for exe in (root / "Skala.exe", root / "versions" / about["DisplayVersion"] / "Skala.exe"):
             assert b"vcruntime140" not in exe.read_bytes().lower(), f"{exe} просит библиотеки Visual C++: на новом компьютере не откроется"

@@ -1,6 +1,11 @@
 //! «Сохранить как»: презентации и файлы проекта попадают туда, куда указал человек.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use rfd::FileDialog;
 use tauri::{
@@ -32,7 +37,7 @@ pub fn save(app: &AppHandle, request: &Request<'_>) -> Result<Option<String>, St
         dialog = dialog.set_parent(&w);
     }
     let Some(path) = dialog.save_file() else { return Ok(None) };
-    fs::write(&path, data).map_err(|e| format!("Не получилось сохранить файл. Возможно, он открыт в другой программе. ({e})"))?;
+    replace(&path, &data).map_err(|e| format!("Не получилось сохранить файл. Возможно, он открыт в другой программе или на диске нет места. ({e})"))?;
     {
         let mut s = shell.settings.lock().unwrap();
         s.folder = path.parent().map(PathBuf::from);
@@ -41,6 +46,16 @@ pub fn save(app: &AppHandle, request: &Request<'_>) -> Result<Option<String>, St
     let shown = path.file_name().map(|n| n.to_string_lossy().into_owned());
     *shell.saved.lock().unwrap() = Some(path);
     Ok(shown)
+}
+
+/// Пишет рядом и подменяет разом: кончится место на диске, и прежний файл останется целым.
+pub fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
+    let temp = path.with_file_name(format!("skala-{}.tmp", std::process::id()));
+    let done = File::create(&temp).and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&temp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    done
 }
 
 /// Показывает в Проводнике последний сохранённый файл.
@@ -64,7 +79,29 @@ fn decode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use std::{
+        fs,
+        io::{Read, Seek},
+    };
+
+    use super::{decode, replace};
+
+    #[test]
+    fn old_file_stays_whole_until_the_new_one_is_written() {
+        let folder = std::env::temp_dir().join(format!("скала сохранение {}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Песня рассвета.pptx");
+        replace(&file, "прежний файл".as_bytes()).unwrap();
+        let mut old = fs::File::open(&file).unwrap(); // держим прежний: если писать прямо в него, он на глазах опустеет
+        replace(&file, "новый".as_bytes()).unwrap();
+        let mut seen = String::new();
+        old.rewind().unwrap();
+        old.read_to_string(&mut seen).unwrap();
+        drop(old);
+        let (now, files) = (fs::read_to_string(&file).unwrap(), fs::read_dir(&folder).unwrap().count());
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((seen.as_str(), now.as_str(), files), ("прежний файл", "новый", 1));
+    }
 
     #[test]
     fn russian_name_survives_the_header() {

@@ -56,6 +56,8 @@ pub struct Shell {
     pub saved: Mutex<Option<PathBuf>>,
     server: Mutex<Option<Server>>,
     splash: Mutex<Splash>,
+    /// Занят, пока программа открывается.
+    starting: Mutex<()>,
     /// Сигнал, которого ждёт запускатель, пока версия на испытании.
     trial: Mutex<Option<String>>,
     leaving: AtomicBool,
@@ -75,15 +77,17 @@ impl Shell {
     fn say(&self, title: &str, text: &str, actions: Actions) {
         *self.splash.lock().unwrap() = Splash { title: title.into(), text: text.into(), actions: actions.into() };
     }
+}
 
-    /// Версия на испытании не разговаривает с человеком: она объясняет запускателю, что не так, и уступает место прежней.
-    fn give_up_trial(&self, why: &str) {
-        if self.trial.lock().unwrap().is_some() {
-            if let Some(root) = &self.updates.root {
-                let _ = fs::write(root.join("why.txt"), why);
-            }
-            std::process::exit(3);
+/// Версия на испытании не разговаривает с человеком: она объясняет запускателю, что не так, и уступает место прежней.
+fn give_up_trial(app: &AppHandle, why: &str) {
+    let shell = app.state::<Shell>();
+    if shell.trial.lock().unwrap().is_some() {
+        if let Some(root) = &shell.updates.root {
+            let _ = fs::write(root.join("why.txt"), why);
         }
+        window::end(app);
+        std::process::exit(3);
     }
 }
 
@@ -125,7 +129,7 @@ async fn ready(app: AppHandle, projects: usize) {
     let before = shell.updates.root.as_deref().and_then(|r| Versions::load(r).pending).map_or(0, |p| p.projects);
     if projects < before {
         shell.log(&format!("видно презентаций: {projects}, а было {before}"));
-        shell.give_up_trial("она видит не все ваши презентации");
+        give_up_trial(&app, "она видит не все ваши презентации");
     }
     let Some(name) = shell.trial.lock().unwrap().take() else { return };
     Signal::send(&name);
@@ -280,6 +284,8 @@ fn begin(app: &AppHandle, take: bool) {
     let app = app.clone();
     thread::spawn(move || {
         let shell = app.state::<Shell>();
+        // Кнопку нажали дважды: второй сервер помешал бы первому открыться.
+        let Ok(_turn) = shell.starting.try_lock() else { return };
         shell.say("", "Открываю программу…", &[]);
         if let Some(found) = server::find(&shell.home) {
             if !take {
@@ -322,7 +328,7 @@ fn fail(app: &AppHandle, t: &Trouble) {
     let shell = app.state::<Shell>();
     shell.log(&format!("сервер не запустился: {t:?}"));
     let (title, text) = t.story();
-    shell.give_up_trial(&title.to_lowercase());
+    give_up_trial(app, &title.to_lowercase());
     let actions: Actions = match t {
         // Сама SkalaSlides открылась, иначе не было бы и окна: в ней человек увидит ту папку, которая не открывается.
         Trouble::Folder(_) => &[("retry", "Попробовать снова"), ("folder", "Показать папку"), ("quit", "Закрыть")],
@@ -345,7 +351,7 @@ fn watch(app: &AppHandle) {
             drop(server);
             shell.port.store(0, Ordering::Relaxed);
             shell.log(&format!("сервер закрылся сам, код {code:#x}"));
-            shell.give_up_trial("программа остановилась сразу после запуска");
+            give_up_trial(&app, "программа остановилась сразу после запуска");
             hall::close(&app);
             let (title, text) = match (code, Trouble::Stopped(code, String::new()).story()) {
                 (0, _) => ("Программу закрыли", "Её завершили в другом окне. Презентации сохранены."),
@@ -405,11 +411,13 @@ fn leave(app: &AppHandle, next: Option<Version>) {
             s.stop();
         }
         shell.updates.refresh_launcher();
-        if next.is_some()
-            && let Err(e) = shell.updates.hand_over()
-        {
-            shell.log(&format!("запускатель не открылся: {e}"));
-            win::tell("Новая версия готова, но не открылась сама. Откройте «Скалу» ярлыком.");
+        shell.updates.refresh_remover();
+        if next.is_some() {
+            window::end(&app);
+            if let Err(e) = shell.updates.hand_over() {
+                shell.log(&format!("запускатель не открылся: {e}"));
+                win::tell("Новая версия готова, но не открылась сама. Откройте «Скалу» ярлыком.");
+            }
         }
         shell.log("программа закрыта");
         app.exit(0);
@@ -469,6 +477,7 @@ fn main() {
         saved: Mutex::default(),
         server: Mutex::default(),
         splash: Mutex::new(Splash { text: "Открываю программу…".into(), ..Splash::default() }),
+        starting: Mutex::default(),
         trial: Mutex::new(env::var("SKALA_TRIAL").ok()),
         leaving: AtomicBool::new(false),
         heard: AtomicBool::new(false),
@@ -511,7 +520,7 @@ fn main() {
             }
             if let Err(e) = window::open(app.handle()) {
                 let shell = app.state::<Shell>();
-                shell.give_up_trial("не создаётся её окно");
+                give_up_trial(app.handle(), "не создаётся её окно");
                 no_window(&shell.home, &e.to_string(), 2);
             }
             begin(app.handle(), false);

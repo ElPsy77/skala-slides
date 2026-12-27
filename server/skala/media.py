@@ -7,6 +7,8 @@ import json
 import re
 import secrets
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -16,6 +18,7 @@ import av.error
 import numpy as np
 
 from .config import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, Paths
+from .storage import write_atomic
 
 _AID = re.compile(r"^[0-9a-f]{24}$")
 # Что современные браузеры проигрывают сами
@@ -44,10 +47,23 @@ class AudioMissing(MediaError):
         super().__init__("Аудиофайл не найден на этом компьютере. Загрузите его ещё раз.")
 
 
+@contextmanager
+def _open(path: Path | str) -> Iterator[av.container.InputContainer]:
+    """Песню открываем сами, а FFmpeg открыть уже ничего не может. Иначе список воспроизведения, склеенный с песней, велел бы
+    ему открыть и другие файлы, а путь \\\\сервер\\папка в нём увёл бы Windows на чужой компьютер."""
+    with open(path, "rb") as f:
+        try:
+            c = av.open(f, options={"protocol_whitelist": "none"})
+        except (av.error.FFmpegError, ValueError):
+            raise MediaError("Этот файл не похож на аудио. Подойдут MP3, WAV, M4A, OGG, FLAC, WMA, а также видео со звуком.") from None
+        with c:
+            yield c
+
+
 def decode(path: Path | str, rate: int, layout: str) -> np.ndarray:
     """Звук в float32, форма (каналы, отсчёты)."""
     out: list[np.ndarray] = []
-    with av.open(str(path)) as c:
+    with _open(path) as c:
         if not c.streams.audio:
             raise MediaError("В файле нет звуковой дорожки.")
         rs = av.AudioResampler(format="fltp", layout=layout, rate=rate)
@@ -64,11 +80,7 @@ def decode(path: Path | str, rate: int, layout: str) -> np.ndarray:
 
 
 def _probe(path: Path) -> tuple[str, float]:
-    try:
-        c = av.open(str(path))
-    except (av.error.FFmpegError, ValueError):
-        raise MediaError("Этот файл не похож на аудио. Подойдут MP3, WAV, M4A, OGG, FLAC, WMA, а также видео со звуком.") from None
-    with c:
+    with _open(path) as c:
         if not c.streams.audio:
             raise MediaError("В файле нет звуковой дорожки.")
         s = c.streams.audio[0]
@@ -90,7 +102,7 @@ def _probe(path: Path) -> tuple[str, float]:
 
 def _to_m4a(src: Path, dst: Path) -> None:
     rate = 44100
-    with av.open(str(src)) as i, av.open(str(dst), "w", format="mp4") as o:
+    with _open(src) as i, av.open(str(dst), "w", format="mp4") as o:
         s = o.add_stream("aac", rate=rate, layout="stereo")
         rs = av.AudioResampler(format="fltp", layout="stereo", rate=rate, frame_size=s.codec_context.frame_size or 1024)
         pts = 0
@@ -177,7 +189,7 @@ class AudioLibrary:
                 "duration": round(seconds, 3),
                 "codec": codec,
             }
-        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        write_atomic(d / "meta.json", json.dumps(meta, ensure_ascii=False))
         return meta
 
     def peaks(self, aid: str) -> list[float]:
@@ -185,7 +197,7 @@ class AudioLibrary:
         saved = self._dir(aid) / "peaks.json"
         if not saved.exists():
             level = _loudness(decode(self.source(aid), 8000, "mono")[0])
-            saved.write_text(json.dumps(level), encoding="utf-8")
+            write_atomic(saved, json.dumps(level))
         return json.loads(saved.read_text(encoding="utf-8"))
 
     def playable(self, aid: str) -> Path:

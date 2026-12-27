@@ -108,8 +108,10 @@ jobs:
       - name: Номер версии
         id: number
         run: echo "version=$(python desktop/release.py number ${{ needs.plan.outputs.channel }})" | tee -a "$GITHUB_OUTPUT"
-      - name: Окно и сервер
-        run: python desktop/build.py window server folder
+      - name: Окно, сервер и программа удаления
+        run: |
+          python desktop/get_nsis.py
+          python desktop/build.py window server folder
 
       - name: Модель и запись для проверки
         run: |
@@ -118,9 +120,7 @@ jobs:
       - name: Сервер работает и распознаёт песню
         run: python desktop/check_server.py out/server song.ogg kk
       - name: Установщик
-        run: |
-          python desktop/get_nsis.py
-          python desktop/build.py setup
+        run: python desktop/build.py setup
       - name: Установить, открыть, распознать песню, удалить
         run: python desktop/check_setup.py out/Skala-Setup-x64.exe song.ogg kk
 
@@ -235,34 +235,18 @@ jobs:
           python desktop/get_nsis.py
           python desktop/build.py archive setup
           python desktop/check_setup.py out/Skala-Setup-x64.exe
-          python desktop/release.py notes > notes.md
-          python desktop/release.py card "out/Skala-$VERSION-x64.zip" card.json
           (cd out && sha256sum Skala-Setup-x64.exe "Skala-$VERSION-x64.zip" > SHA256SUMS.txt)
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             out/Skala-Setup-x64.exe
             out/Skala-*-x64.zip
-      - name: Выпуск
-        run: |
-          kind=$([ "${{ needs.plan.outputs.channel }}" = stable ] && echo --latest || echo --prerelease)
-          gh release create "v$VERSION" --target "${{ needs.plan.outputs.sha }}" --title "$VERSION" --notes-file notes.md $kind \
-            out/Skala-Setup-x64.exe "out/Skala-$VERSION-x64.zip" out/SHA256SUMS.txt
-      # Последним: программа узнаёт о версии, только когда её файлы уже на месте.
-      - name: Список версий
+      - name: Выпуск и список версий
         env:
           SKALA_SIGN_KEY: ${{ secrets.SKALA_SIGN_KEY }}
           SKALA_SIGN_PASSWORD: ${{ secrets.SKALA_SIGN_PASSWORD }}
         run: |
-          mkdir -p feed/old feed/new
-          if gh release view updates > /dev/null 2>&1; then
-            gh release download updates --pattern versions.json --dir feed/old
-            old=feed/old/versions.json
-          else
-            # Первый выпуск. Дальше список обязан скачаться: иначе прежние версии пропали бы из истории.
-            test "$(gh release list --json tagName --jq '[.[] | select(.tagName | startswith("v")) | select(.tagName != "v'"$VERSION"'")] | length')" = 0
-            gh release create updates --prerelease --title "Список версий" --notes "Служебный выпуск: отсюда программа узнаёт о новых версиях. Сами версии лежат в своих выпусках."
-            old=""
-          fi
-          out/sign/release/skala-sign feed "$old" card.json feed/new/versions.json
-          gh release upload updates feed/new/versions.json --clobber
+          python desktop/release.py publish "${{ needs.plan.outputs.sha }}" || {
+            echo "::error::Выпуск не закончен. Нажмите «Re-run failed jobs»: повтор доведёт его до конца и ничего не выпустит дважды."
+            exit 1
+          }

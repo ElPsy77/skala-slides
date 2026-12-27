@@ -135,7 +135,8 @@ export function HistoryDialog({ updates, look, onClose }: { updates: Updates; lo
   const [asked, setAsked] = useState<Row | null>(null);
   const [going, setGoing] = useState(false);
   const at = updates.rows.findIndex((r) => r.current);
-  const older = (r: Row) => at >= 0 && updates.rows.indexOf(r) > at;
+  // По номеру, а не по самой строке: каждый ответ окна приносит новые строки.
+  const older = (r: Row) => at >= 0 && updates.rows.findIndex((x) => x.version === r.version) > at;
   if (asked) {
     const back = older(asked);
     return (

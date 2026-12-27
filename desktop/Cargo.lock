@@ -3037,7 +3037,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "skala-app"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "rfd",
  "serde",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "skala-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.23.1",
  "minisign",
@@ -3068,7 +3068,7 @@ dependencies = [
 
 [[package]]
 name = "skala-launcher"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "serde_json",
  "skala-core",
@@ -3080,7 +3080,7 @@ dependencies = [
 
 [[package]]
 name = "skala-sign"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.23.1",
  "minisign",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "skala-silent"
-version = "1.2.0"
+version = "1.2.1"
 
 [[package]]
 name = "slab"

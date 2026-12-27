@@ -1,7 +1,7 @@
-// Что бывает у людей: сняли диспетчером, упал сервер, занят порт, копия в браузере, пропали файлы, испорчена модель, не открывается папка данных, нет WebView2.
+// Что бывает у людей: сняли диспетчером, упал сервер, занят порт, копия в браузере, пропали файлы, испорчена модель, не открывается папка данных, нет WebView2, браузер соседней версии ещё жив.
 // node trouble.mjs [номер части]
-import { attach, until, sleep, install, newHome, dropHome, open, main, words, processes, quiet, killAll, link, press, shot, step, log, ROOT, PROJECT, PYTHON, NOW, join, spawn, writeFileSync, mkdirSync, failed } from "./lib.mjs";
-import { policy } from "../port.mjs";
+import { attach, until, sleep, install, newHome, dropHome, open, main, words, processes, quiet, killAll, link, press, shot, step, state, log, ROOT, PROJECT, PYTHON, NOW, join, spawn, existsSync, writeFileSync, mkdirSync, failed } from "./lib.mjs";
+import { ask, policy } from "../port.mjs";
 import assert from "node:assert/strict"; import { renameSync, rmdirSync } from "node:fs"; import { createServer } from "node:net";
 const home = newHome(); writeFileSync(join(home, "desktop.json"), JSON.stringify({ check: false }));
 const pid = (tail) => processes().find((p) => p.path.endsWith(tail)).id;
@@ -25,7 +25,10 @@ try {
     process.kill(pid(`${NOW}\\Skala.exe`)); await quiet(5000); step("окно сняли в диспетчере: сервер закрылся вместе с ним");
     open(home); let p = await main(); process.kill(pid("skala-server.exe")); p.close();
     const s = await splash("Программа неожиданно остановилась"); await sleep(300); await s.shot(shot("stopped"));
-    await s.click({ css: "button", text: "Открыть снова" }); s.close(); p = await main(); step("сервер упал: окно объяснило и открыло программу снова"); await leave(p);
+    const was = log(home).length; // люди щёлкают дважды: второе нажатие не должно поднимать второй сервер, пока первый открывается
+    assert.equal(await s.js("(() => { const b = document.querySelector('#actions button'); b.click(); b.click(); return b.textContent; })()"), "Открыть снова"); s.close(); p = await main(); await sleep(1500);
+    assert.equal(log(home).slice(was).match(/сервер/g).length, 1, log(home).slice(was)); assert.equal(processes().filter((x) => x.path.endsWith("skala-server.exe")).length, 1);
+    step("сервер упал: окно объяснило, двойной щелчок открыл программу снова, и только один раз"); await leave(p);
   });
   await part("2", async () => {
     const taken = createServer().listen(8790, "127.0.0.1"); await sleep(200);
@@ -62,6 +65,23 @@ try {
   await part("5", async () => {
     const nowhere = "C:\\нет такой папки"; policy("BrowserExecutableFolder", nowhere);
     try { open(home, { WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: nowhere }); const said = press(7); assert.match(said, /не хватает бесплатного компонента Microsoft Edge WebView2/); await quiet(5000); step("нет WebView2: сказано по-русски и предложено скачать"); } finally { policy("BrowserExecutableFolder"); }
+  });
+  await part("6", async () => {
+    // У соседних версий ключи браузера бывают разными. Пока жив браузер прежнего окна, WebView2 с другими ключами окно не создаёт.
+    // Папка та же, но записана иначе: иначе второе окно просто уступило бы первому.
+    open(home); let p = await main(); await sleep(6300);
+    const before = pid(`${NOW}\\Skala.exe`), rows = log(home).length;
+    open(home.replace(/\\(?=[^\\]+$)/, "\\.\\"), ask("--skala-other-version")); await until("второе окно", () => processes().filter((x) => x.path.endsWith(`${NOW}\\Skala.exe`)).length === 2); await sleep(1500);
+    void p.js("window.skalaClose()").catch(() => {}); p.close(); await until("первое окно закрылось", () => !processes().some((x) => x.id === before));
+    p = await main(); assert.doesNotMatch(log(home).slice(rows), /окно не создаётся/); step("браузер прежней версии ещё не закрылся: новое окно дождалось его"); await leave(p); ask();
+  });
+  await part("7", async () => {
+    // Версия 1.2.0 ждать не умеет. Поэтому та, что уступает ей место, уходит, только когда её браузера уже нет: пока он жив, он держит файл lockfile.
+    const lock = join(home, "webview", "EBWebView", "lockfile"), before = state();
+    writeFileSync(join(ROOT, "state.json"), JSON.stringify({ ...before, pending: { version: NOW, attempts: 1, projects: 5 } })); // будто презентаций было пять
+    const w = spawn(join(ROOT, "versions", NOW, "Skala.exe"), [], { env: { ...process.env, SKALA_HOME: home, SKALA_PORT: "8790", SKALA_ROOT: ROOT, SKALA_TRIAL: "проба", ...ask() }, stdio: "ignore" });
+    const over = new Promise((r) => w.once("exit", (code) => r([code, existsSync(lock)]))); await until("окно", () => existsSync(lock));
+    assert.deepEqual(await over, [3, false], "код выхода и жив ли браузер"); writeFileSync(join(ROOT, "state.json"), JSON.stringify(before)); step("версия не прошла испытание: ушла последней, прежней ничто не мешает");
   });
   console.log(log(home));
 } catch (e) { await failed(e, home); } finally { extra?.kill(); killAll(); await sleep(500); await dropHome(home); }

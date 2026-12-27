@@ -49,6 +49,18 @@ def test_same_file_is_stored_once(lib, tmp_path):
     assert a["id"] == b["id"] and b["name"] == "б.mp3"
 
 
+def test_full_disk_never_spoils_a_recording(lib, tmp_path, full_disk):
+    data = write_audio(tmp_path, "mp3").read_bytes()
+    a = lib.add(io.BytesIO(data), "а.mp3")
+    with full_disk(lib.paths.audio):
+        with pytest.raises(OSError):
+            lib.add(io.BytesIO(data), "б.mp3")
+        with pytest.raises(OSError):
+            lib.peaks(a["id"])
+    assert lib.meta(a["id"]) == a
+    assert max(lib.peaks(a["id"])) == pytest.approx(1, abs=0.05)
+
+
 def test_document_instead_of_audio_is_explained(lib):
     with pytest.raises(MediaError, match="не похож на аудио"):
         lib.add(io.BytesIO(b"%PDF-1.7 not audio at all" * 50), "ноты.pdf")
@@ -59,6 +71,17 @@ def test_video_without_sound_is_explained(lib, tmp_path):
     f = write_silent_video(tmp_path)
     with open(f, "rb") as s, pytest.raises(MediaError, match="нет звуковой дорожки"):
         lib.add(s, f.name)
+
+
+def test_song_never_makes_the_program_open_other_files(lib, tmp_path):
+    """Список воспроизведения, склеенный с песней, при приёме выглядит песней, а под своим именем открывает всё, что в нём
+    перечислено. С путём \\\\сервер\\папка внутри он увёл бы Windows на чужой компьютер."""
+    (tmp_path / "другая").mkdir()
+    other = write_audio(tmp_path / "другая", "mp3", seconds=5)
+    trick = f"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nfile:{other}\n#EXT-X-ENDLIST\n".encode()
+    a = lib.add(io.BytesIO(trick + write_audio(tmp_path, "mp3").read_bytes()), "Песня.m3u8")
+    with pytest.raises(MediaError, match="не похож на аудио"):  # и человек узнаёт об этом понятными словами
+        decode(lib.source(a["id"]), 16000, "mono")
 
 
 def test_empty_file_is_explained(lib):
