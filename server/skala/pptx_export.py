@@ -25,6 +25,7 @@ from pptx.parts.slide import SlideLayoutPart
 from pptx.util import Emu
 
 from .pptx_fonts import eot, font_files
+from .storage import dump
 
 PX = 9525  # EMU в одном пикселе кадра 1920×1080, как в образце
 PROJECT_NS = "urn:skala-slides:project:1"
@@ -234,8 +235,8 @@ def _text_shape(p: dict[str, Any], shape_id: int, language: str) -> str:
 
 
 def _clean(text: str) -> str:
-    """Управляющие символы недопустимы в XML и ломают файл."""
-    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text)
+    """Управляющие символы и половины разрезанных эмодзи недопустимы в XML и ломают файл."""
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", text)
 
 
 _MASTER = f"""<p:sldMaster {_NS}><p:cSld><p:bg><p:bgPr><a:solidFill>{{bg}}</a:solidFill><a:effectLst/></p:bgPr></p:bg>
@@ -426,8 +427,7 @@ def _sections(prs: Any, slides: list[dict], ids: list[int]) -> None:
 def _attach_project(prs: Any, project: dict[str, Any], slides: list[dict]) -> None:
     """Проект внутри файла: при обратной загрузке ничего не теряется."""
     texts = [[_clean(x) for p in s["front"] if p["t"] == "text" and p["role"] == "lyrics" for x in p["lines"]] for s in slides]
-    data = json.dumps({"project": project, "texts": texts}, ensure_ascii=False, separators=(",", ":")).encode()
-    packed = base64.b64encode(zlib.compress(data, 9)).decode()
+    packed = base64.b64encode(zlib.compress(dump({"project": project, "texts": texts}), 9)).decode()
     package = prs.part.package
     guid = str(uuid.uuid4()).upper()
     item = Part(

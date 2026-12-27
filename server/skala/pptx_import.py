@@ -53,11 +53,24 @@ def _embedded(path: Path) -> dict[str, Any] | None:
                 if root.tag != f"{{{PROJECT_NS}}}skala":
                     continue
                 d = zlib.decompressobj()
-                data = d.decompress(base64.b64decode(root.text or ""), _MAX_XML)
-                return json.loads(data)
+                data = json.loads(d.decompress(base64.b64decode(root.text or ""), _MAX_XML))
+                if isinstance(data, dict):
+                    return data
             except (etree.XMLSyntaxError, zlib.error, ValueError):
                 continue
     return None
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _texts(saved: dict[str, Any]) -> list[list[str]] | None:
+    """Какими были строки, когда файл сохраняла программа. Пробелы не считаем: со слайдов они читаются одинаковыми."""
+    try:
+        return [[row for x in slide if (row := _plain(x))] for slide in saved["texts"]]
+    except (KeyError, TypeError):
+        return None
 
 
 def _boxes(shapes: Any, dx: float = 0, dy: float = 0):
@@ -80,7 +93,7 @@ def _lines(slide: Any) -> list[str]:
     for s in _boxes(slide.shapes):
         if s.is_placeholder and s.placeholder_format.idx == 11 and s.name.startswith("Подпись"):
             continue
-        rows = [re.sub(r"\s+", " ", x).strip() for p in s.text_frame.paragraphs for x in re.split(r"[\v\n]", p.text)]
+        rows = [_plain(x) for p in s.text_frame.paragraphs for x in re.split(r"[\v\n]", p.text)]
         boxes.append({"top": s.top or 0, "left": s.left or 0, "h": s.height or 0, "size": _size(s), "rows": [r for r in rows if r]})
     biggest = max((b["size"] for b in boxes), default=0)
     if biggest:  # мелкие подписи вроде «Название 1 / 6» текстом песни не считаем
@@ -98,29 +111,32 @@ def _lines(slide: Any) -> list[str]:
     return out
 
 
-def _section_names(prs: Any) -> dict[int, str]:
-    names: dict[int, str] = {}
-    for section in prs.part._element.iter(f"{_P14}section"):
+def _sections(prs: Any) -> dict[int, tuple[int, str]]:
+    """Номер и название раздела каждого слайда. Номер нужен, потому что подряд могут стоять песни с одним названием."""
+    out: dict[int, tuple[int, str]] = {}
+    for n, section in enumerate(prs.part._element.iter(f"{_P14}section")):
         for s in section.iter(f"{_P14}sldId"):
-            names[int(s.get("id"))] = section.get("name", "")
-    return names
+            out[int(s.get("id"))] = (n, section.get("name", ""))
+    return out
 
 
 def read_pptx(path: Path) -> dict[str, Any]:
     _check(path)
     try:
         prs = Presentation(str(path))
-        sections = _section_names(prs)
+        sections = _sections(prs)
         slides = []
         for s in prs.slides:
             notes = ""
             if s.has_notes_slide and s.notes_slide.notes_text_frame is not None:
                 notes = s.notes_slide.notes_text_frame.text.strip()
+            group, section = sections.get(s.slide_id, (-1, ""))
             slides.append(
                 {
                     "lines": _lines(s),
                     "notes": notes,
-                    "section": sections.get(s.slide_id, ""),
+                    "section": section,
+                    "group": group,
                     "hidden": s._element.get("show") == "0",
                 }
             )
@@ -128,5 +144,5 @@ def read_pptx(path: Path) -> dict[str, Any]:
     except (KeyError, ValueError, AttributeError, PackageNotFoundError, etree.XMLSyntaxError) as e:
         raise ImportFailed("Не удалось прочитать PPTX: файл повреждён.") from e
     saved = _embedded(path)
-    edited = saved is not None and saved.get("texts") != [s["lines"] for s in slides]
+    edited = saved is not None and _texts(saved) != [s["lines"] for s in slides]
     return {"title": title, "slides": slides, "project": saved.get("project") if saved else None, "edited": edited}

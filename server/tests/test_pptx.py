@@ -227,6 +227,40 @@ def foreign(tmp_path):
     return f
 
 
+def test_several_songs_go_into_one_file_in_their_order(tmp_path):
+    """Три песни, две с одним названием, у средней свой вид. Порядок слайдов и границы песен после чтения те же."""
+    song = [("Песня рассвета", ["Раз", "Два"]), ("Песня рассвета", ["Три"]), ("Дорога домой", ["Четыре", "Пять"])]
+    slides = [
+        {"back": ROCK, "front": [lyrics(line, size=90 if n == 1 else 76)], "notes": "1 куплет", **({"section": title} if i == 0 else {})}
+        for n, (title, lines) in enumerate(song)
+        for i, line in enumerate(lines)
+    ]
+    data = make(deck(slides=slides))
+    r = read_pptx(save(tmp_path, data))
+    assert [(s["group"], s["section"], s["lines"][0]) for s in r["slides"]] == [
+        (0, "Песня рассвета", "Раз"), (0, "Песня рассвета", "Два"), (1, "Песня рассвета", "Три"), (2, "Дорога домой", "Четыре"), (2, "Дорога домой", "Пять"),
+    ]  # fmt: skip
+    looks = [s.slide_layout.name for s in opened(data).slides]
+    assert looks[0] == looks[1] == looks[3] == looks[4] != looks[2]
+
+
+def test_odd_spaces_are_not_a_change_made_in_powerpoint(tmp_path):
+    """Текст с сайта приносит неразрывные и двойные пробелы. Из-за них нетронутый файл открывался как исправленный
+    в PowerPoint: порядок частей, записи и вид отдельных слайдов терялись."""
+    slides = [{"back": ROCK, "front": [lyrics("Утро\u00a0встаёт  над", "горой ")], "notes": "Припев"}, {"back": ROCK, "front": [], "notes": "Проигрыш"}]
+    r = read_pptx(save(tmp_path, make(deck(slides=slides))))
+    assert r["edited"] is False
+
+
+def test_half_of_an_emoji_does_not_break_the_file(tmp_path):
+    """Текст обрезали посередине значка: осталась половина знака, которую нельзя записать в файл."""
+    half = "Радость \ud83d"
+    slides = [{"back": ROCK, "front": [lyrics(half)], "notes": half, "section": half}]
+    r = read_pptx(save(tmp_path, make(deck(title=half, slides=slides, project={"title": half}))))
+    assert r["slides"][0]["lines"] == ["Радость"] and r["edited"] is False
+    assert r["project"]["title"].startswith("Радость")
+
+
 def test_foreign_deck_with_a_box_per_line(tmp_path):
     r = read_pptx(foreign(tmp_path))
     assert r["project"] is None

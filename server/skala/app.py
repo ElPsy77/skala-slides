@@ -116,7 +116,7 @@ class Guard:
 
 
 def file_name(title: str, default: str = "Презентация") -> str:
-    name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f]+', " ", title or "")
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f\x7f\ud800-\udfff]+', " ", title or "")
     name = re.sub(r"\s+", " ", name).strip(" .")[:120].strip(" .")
     return name or default
 

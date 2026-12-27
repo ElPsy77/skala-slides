@@ -9,6 +9,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -420,6 +421,13 @@ def test_export_downloads_a_presentation(api):
     assert len(Presentation(io.BytesIO(r.content)).slides) == 4
 
 
+def test_half_of_an_emoji_in_the_title_does_not_stop_the_download(api):
+    half = "Радость \ud83d"
+    slides = [{"back": [], "front": [], "notes": half, "section": half}]
+    r = api.post("/api/export/pptx", content=json.dumps({"title": half, "slides": slides, "project": {"title": half}}), headers={"Content-Type": "application/json"})
+    assert r.status_code == 200 and quote("Радость.pptx") in r.headers["content-disposition"]
+
+
 def test_presentation_comes_back(api):
     data = api.post("/api/export/pptx", json=deck()).content
     r = api.post("/api/import", files={"file": ("a.pptx", data)}).json()
@@ -438,6 +446,19 @@ def test_project_file_travels_with_its_pictures(api, paths, engine, web, tmp_pat
     got = second.post("/api/import", files={"file": ("Пасха.skala", r.content)}).json()
     assert got["kind"] == "project" and got["project"]["title"] == "Пасха"
     assert second.get(f"/api/assets/{a['id']}").status_code == 200
+
+
+def test_file_made_by_version_1_2_1_opens_and_is_saved_whole(api, tmp_path):
+    """Файл .skala из версии 1.2.1, сделанный её настоящим редактором: две песни, свой вид слайда, ручное деление."""
+    old = json.loads((Path(__file__).parents[2] / "web/src/core/fixtures/project-1.2.1.json").read_text(encoding="utf-8"))
+    f = tmp_path / "Воскресное служение.skala"
+    with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("project.json", json.dumps(old, ensure_ascii=False, indent=1))
+    got = api.post("/api/import", files={"file": (f.name, f.read_bytes())}).json()
+    assert got == {"kind": "project", "project": old}
+    pid = api.post("/api/projects", json=got["project"]).json()["id"]
+    again = api.get(f"/api/projects/{pid}").json()
+    assert {k: again[k] for k in ("version", "title", "songs", "style", "logo", "transition")} == {k: old[k] for k in ("version", "title", "songs", "style", "logo", "transition")}
 
 
 def test_plain_json_project_is_accepted(api):
