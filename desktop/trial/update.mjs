@@ -1,7 +1,9 @@
 // Обновление, возврат без интернета, заведомо сломанная версия. Всё на настоящей установке.
 import { attach, until, sleep, install, newHome, dropHome, open, main, words, dialog, names, quiet, killAll, serve, shell, create, shot, shown, step, state, log, join, NOW, NEXT, BROKEN, failed } from "./lib.mjs";
+import { ask } from "../port.mjs";
 import assert from "node:assert/strict"; import { readdirSync } from "node:fs";
-const home = newHome();
+// У соседних версий ключи браузера бывают разными. Здесь другие ключи следующему окну даёт реестр, а его слушают только от администратора, то есть на GitHub.
+const home = newHome(), other = () => ask("--skala-other-version");
 const reopened = async (version) => {
   const p = await until(`программа версии ${version}`, async () => { try { const x = await attach("127.0.0.1:87", 1500); const u = await shell(x, "updates"); if (u.current === version) return x; x.close(); } catch {} }, 60000);
   await until("главная", () => p.js("!!document.querySelector('.cards')")); return p;
@@ -12,7 +14,7 @@ try {
   let p = await main();
   const id = await create(p);
   await until("предложение", async () => (await dialog(p)).includes("Доступна новая версия"));
-  let t = Date.now();
+  let t = Date.now(); other();
   await p.click({ css: "dialog button", text: "Обновить сейчас" });
   await until("ход загрузки", async () => /Скачиваю: \d+ МБ из \d+ МБ/.test(await dialog(p)), 8000); await p.shot(shot("getting"));
   p.close(); p = await reopened(NEXT);
@@ -29,7 +31,7 @@ try {
   await until("история", async () => (await dialog(p)).includes(NOW)); await p.shot(shot("history2"));
   await p.click({ css: ".releases .acts .button", text: "Вернуться" });
   await until("вопрос", async () => (await dialog(p)).includes(`Вы действительно хотите вернуться на версию ${NOW}?`)); await sleep(200); await p.shot(shot("back"));
-  await p.click({ css: "dialog footer button", text: "Вернуться" });
+  ask(); await p.click({ css: "dialog footer button", text: "Вернуться" });
   p.close(); p = await reopened(NOW);
   step(`вернулась на ${NOW} без интернета за ${((Date.now() - t) / 1000).toFixed(1)} с`);
   await until("новость", async () => (await words(p)).includes(`Вы вернулись на версию ${NOW}`)); assert.ok((await words(p)).includes("Песня рассвета"));
