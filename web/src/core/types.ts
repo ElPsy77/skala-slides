@@ -70,6 +70,17 @@ export interface SongAudio {
   duration: number;
 }
 
+/** Чей текст на слайдах и что осталось от сверки с записью. Прежние версии программы этого не знают и при сохранении выбросят,
+ *  поэтому самого текста здесь нет: потерять эти отметки не страшно. */
+export interface SongCheck {
+  /** given: готовый текст человека. heard: слова услышала программа. */
+  text: "given" | "heard";
+  /** Решения человека: об этих местах больше не спрашиваем. */
+  settled: string[];
+  /** Сколько мест осталось проверить. Нет: записи нет, сверять не с чем. */
+  open?: number;
+}
+
 export interface Song {
   id: string;
   title: string;
@@ -77,6 +88,9 @@ export interface Song {
   order: Occurrence[];
   audio?: SongAudio;
   words?: Word[];
+  check?: SongCheck;
+  /** Вид этой песни, если он отличается от общего. Прежние версии его не знают. */
+  style?: Partial<SlideStyle>;
 }
 
 export type TransitionKind = "none" | "fade" | "black";
@@ -112,4 +126,6 @@ export interface Draft {
   parts: DraftPart[];
   /** Номера частей по порядку; припев встречается несколько раз. */
   order: number[];
+  /** Части подписал автор текста, а не угадала программа. */
+  named?: boolean;
 }

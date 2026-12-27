@@ -118,6 +118,26 @@ describe("в презентацию", () => {
     expect(q.songs[0]!.parts[0]!.slides[0]!.lines[1]).toBe("Тает печаль");
     expect(q.songs[0]!.parts[1]).toEqual(p.songs[0]!.parts[1]);
   });
+  test("песня помнит, чей на ней текст и сколько мест осталось проверить", () => {
+    const heard = produce(newProject(), (d) => void r.applyReview(d, { ...make(), accepted: ["а"] }, { open: 2 }));
+    expect(heard.songs[0]!.check).toEqual({ text: "heard", settled: ["а"], open: 2 });
+    const given = produce(newProject(), (d) => void r.applyReview(d, { ...make(), given: true }, { open: 0 }));
+    expect(given.songs[0]!.check).toMatchObject({ text: "given", open: 0 });
+    // Сверку открыли снова: решения на месте, вопросы не повторяются.
+    expect(r.reviewFromSong(given.songs[0]!)).toMatchObject({ given: true, named: true });
+    expect(r.reviewFromSong(heard.songs[0]!).accepted).toEqual(["а"]);
+    expect(r.reviewFromSong(heard.songs[0]!)).not.toHaveProperty("given");
+  });
+  test("песня без записи: сверять не с чем, но источник текста известен", () => {
+    const p = produce(newProject(), (d) => void r.applyReview(d, r.reviewFromDraft(draft, { given: true })));
+    expect(p.songs[0]!.check).toEqual({ text: "given", settled: [] });
+  });
+  test("песню можно поставить после выбранной", () => {
+    let p = newProject();
+    for (const title of ["Первая", "Вторая"]) p = produce(p, (d) => void r.applyReview(d, { ...make(), title }));
+    p = produce(p, (d) => void r.applyReview(d, { ...make(), title: "Между" }, { after: p.songs[0]!.id }));
+    expect(p.songs.map((s) => s.title)).toEqual(["Первая", "Между", "Вторая"]);
+  });
   test("пустые части не становятся слайдами", () => {
     const x = produce(make(), (d) => void (d.parts[2]!.text = "  \n "));
     const p = produce(newProject(), (d) => void r.applyReview(d, x));

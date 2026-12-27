@@ -1,5 +1,7 @@
 import { produce } from "immer";
 import { beforeEach, describe, expect, test } from "vitest";
+import old from "./fixtures/project-1.2.1.json";
+import { readProject121 } from "./fixtures/read121";
 import { parseLyrics } from "./lyrics";
 import * as ops from "./project";
 import type { Project, Song } from "./types";
@@ -125,6 +127,55 @@ describe("части", () => {
   });
 });
 
+describe("несколько песен", () => {
+  const titles = () => p.songs.map(ops.songTitle);
+  beforeEach(() => {
+    edit((d) => {
+      for (const t of ["Вторая\n\nРаз\n\nДва", "Третья\n\nТри\n\nЧетыре"]) d.songs.push(ops.songFromDraft(parseLyrics(t), d));
+    });
+  });
+  test("порядок песен меняется, тексты остаются при своих песнях", () => {
+    edit((d) => ops.moveSong(d, 2, 0));
+    expect(titles()).toEqual(["Третья", "Песня рассвета", "Вторая"]);
+    expect(lyrics().map((s) => `${s.songTitle}: ${s.lines[0]}`).filter((_, i, all) => all[i]!.split(":")[0] !== all[i - 1]?.split(":")[0])).toEqual(["Третья: Три", "Песня рассвета: Утро встаёт над горой", "Вторая: Раз"]);
+  });
+  test("удаление одной песни не трогает остальные", () => {
+    const [first, , third] = structuredClone(p.songs);
+    edit((d) => ops.deleteSong(d, d.songs[1]!.id));
+    expect(p.songs).toEqual([first, third]);
+  });
+  test("копия песни встаёт следом и живёт сама", () => {
+    const id = song().id;
+    edit((d) => void (d.songs[0]!.parts[1]!.slides[0]!.style = { size: 90 }));
+    edit((d) => void ops.duplicateSong(d, id));
+    expect(titles()).toEqual(["Песня рассвета", "Песня рассвета", "Вторая", "Третья"]);
+    const text = (x: Song) => x.parts.map((q) => [q.kind, q.slides.map((s) => [s.lines, s.style])]);
+    expect(text(p.songs[1]!)).toEqual(text(p.songs[0]!));
+    expect(p.songs[1]!.order.map((o) => p.songs[1]!.parts.findIndex((q) => q.id === o.part))).toEqual(p.songs[0]!.order.map((o) => p.songs[0]!.parts.findIndex((q) => q.id === o.part)));
+    const keys = ops.flatten(p).map((s) => s.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    edit((d) => ops.setLines(d, { song: d.songs[1]!.id, part: d.songs[1]!.parts[0]!.id, slide: d.songs[1]!.parts[0]!.slides[0]!.id }, ["Только в копии"]));
+    expect(p.songs[0]!.parts[0]!.slides[0]!.lines[0]).toBe("Утро встаёт над горой");
+  });
+  test("новая песня встаёт между существующими", () => {
+    const fresh = ops.songFromDraft(parseLyrics("Новая\n\nПять\n\nШесть"), p);
+    edit((d) => ops.insertSongs(d, [fresh], d.songs[0]!.id));
+    expect(titles()).toEqual(["Песня рассвета", "Новая", "Вторая", "Третья"]);
+    edit((d) => ops.insertSongs(d, [ops.songFromDraft(parseLyrics("Последняя\n\nСемь\n\nВосемь"), d)], null));
+    expect(titles().at(-1)).toBe("Последняя");
+  });
+  test("свой вид песни виден на всех её слайдах, а вид слайда важнее", () => {
+    edit((d) => {
+      ops.setSongStyle(d, d.songs[1]!.id, { size: 90, color: "#FFFFFF" });
+      d.songs[1]!.parts[0]!.slides[0]!.style = { size: 110 };
+    });
+    expect(lyrics().filter((s) => s.songIndex === 1).map((s) => s.style)).toEqual([{ size: 110, color: "#FFFFFF" }, { size: 90, color: "#FFFFFF" }]);
+    expect(lyrics().filter((s) => s.songIndex !== 1).every((s) => !s.style)).toBe(true);
+    edit((d) => ops.setSongStyle(d, d.songs[1]!.id, null));
+    expect(p.songs[1]).not.toHaveProperty("style");
+  });
+});
+
 describe("число строк на слайде", () => {
   test("пересобирает части, но не тронутые руками", () => {
     edit((d) => void ops.splitSlide(d, at(2), 1, 0));
@@ -152,6 +203,43 @@ describe("чужие и старые данные", () => {
     expect(x.linesPerSlide).toBeLessThanOrEqual(8);
     expect(x.songs).toHaveLength(1);
     expect(lyrics(x).map((s) => s.lines)).toEqual([["Раз"]]);
+  });
+  const texts = (x: Project) => ops.flatten(x).map((s) => (s.type === "logo" ? "логотип" : [s.songTitle, s.note, ...s.lines].join(" / ")));
+
+  test("файл версии 1.2.1 открывается со всем текстом, порядком и оформлением", () => {
+    const x = ops.readProject(old);
+    expect(x.songs.map((s) => [s.title, s.parts.length, s.order.length])).toEqual([["Песня рассвета", 4, 5], ["Дорога домой", 3, 4]]);
+    expect(texts(x)).toEqual(texts(readProject121(old)));
+    expect(JSON.parse(JSON.stringify(x))).toEqual(JSON.parse(JSON.stringify(readProject121(old)))); // новых полей у старой песни не появляется
+    expect(x.style.background.kind).toBe("sunset");
+    expect(x.songs.flatMap((s) => s.parts.flatMap((q) => q.slides.flatMap((d) => d.style ?? [])))).toEqual([{ size: 96 }]);
+  });
+  test("файл новой версии открывается в 1.2.1 со всем текстом: на неё можно вернуться", () => {
+    edit((d) => {
+      d.songs[0]!.check = { text: "given", settled: ["стороне~стране"], open: 2 };
+      ops.setSongStyle(d, d.songs[0]!.id, { size: 90, uppercase: true });
+      d.songs.push(ops.songFromDraft(parseLyrics("Вторая\n\nРаз\nДва\n\nТри"), d, { words: [{ w: "Раз", s: 1, e: 2, p: 0.9 }] }));
+    });
+    const saved = JSON.parse(JSON.stringify(p));
+    expect(texts(readProject121(saved))).toEqual(texts(p));
+    expect(readProject121(saved).songs[1]!.words).toHaveLength(1);
+    // Там правят и сохраняют, потом снова обновляются: ничего, кроме отметок о сверке и вида песни, не пропало.
+    const back = ops.readProject(JSON.parse(JSON.stringify(readProject121(saved))));
+    expect(texts(back)).toEqual(texts(p));
+  });
+  test("источник текста, сверка и вид песни сохраняются, испорченные не мешают", () => {
+    edit((d) => {
+      d.songs[0]!.check = { text: "given", settled: ["а~б"], open: 3 };
+      d.songs[0]!.style = { font: "Oswald", color: "#FFFFFF" };
+    });
+    expect(ops.readProject(JSON.parse(JSON.stringify(p)))).toEqual(JSON.parse(JSON.stringify(p)));
+    const broken = JSON.parse(JSON.stringify(p));
+    Object.assign(broken.songs[0], { check: { text: "чей-то", settled: 5 }, style: { size: "огромный", чужое: 1 } });
+    expect(ops.readProject(broken).songs[0]).not.toHaveProperty("check");
+    expect(ops.readProject(broken).songs[0]!.style).toEqual({ size: 76 });
+    Object.assign(broken.songs[0], { check: { text: "heard", settled: ["а", 7], open: -4 }, style: [] });
+    expect(ops.readProject(broken).songs[0]).toMatchObject({ check: { text: "heard", settled: ["а"], open: 0 } });
+    expect(ops.readProject(broken).songs[0]).not.toHaveProperty("style");
   });
   test("свой проект проходит без изменений", () => {
     expect(ops.readProject(JSON.parse(JSON.stringify(p)))).toEqual(JSON.parse(JSON.stringify(p)));
