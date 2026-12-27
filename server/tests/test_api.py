@@ -1,7 +1,10 @@
+import errno
 import hashlib
 import io
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 import zipfile
@@ -114,7 +117,49 @@ def test_versions_can_be_read_back(api):
     assert api.get(f"/api/projects/{p['id']}/versions/{v[0]['name']}").json()["title"] == "Первая"
 
 
+def test_damaged_presentation_is_offered_back_from_its_copy(api, paths):
+    p = api.post("/api/projects", json={"title": "Пасха", "songs": []}).json()
+    api.put(f"/api/projects/{p['id']}?rev=1", json={**p, "title": "Пасха 2"})
+    assert api.get("/api/damaged").json() == []
+    (paths.projects / f"{p['id']}.json").write_bytes(b"\0" * 100)
+    r = api.get(f"/api/projects/{p['id']}")
+    assert r.status_code == 422 and "повреждён" in r.json()["error"]
+    [found] = api.get("/api/damaged").json()
+    assert (found["id"], found["title"]) == (p["id"], "Пасха") and found["savedAt"]
+    assert api.post(f"/api/projects/{p['id']}/repair").json()["title"] == "Пасха"
+    assert api.get("/api/damaged").json() == [] and len(api.get("/api/projects").json()) == 1
+
+
+def test_full_disk_is_explained_in_words(api, paths, full_disk):
+    p = api.post("/api/projects", json={"title": "Утро", "songs": []}).json()
+    with full_disk(paths.projects):
+        r = api.put(f"/api/projects/{p['id']}?rev=1", json={**p, "title": "День"})
+    assert r.status_code == 507 and "место" in r.json()["error"]
+    assert api.get(f"/api/projects/{p['id']}").json()["title"] == "Утро"
+
+
+def test_full_disk_during_an_upload_is_explained_too(api, monkeypatch):
+    """Большой файл сначала ложится во временную папку системы. Раньше на полном диске программа отвечала «Такой страницы нет»."""
+
+    def full(*_):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "write", full)
+    r = api.post("/api/audio", files={"file": ("Песня.mp3", b"1" * 1000)})
+    assert r.status_code == 507 and "место" in r.json()["error"]
+
+
 # --- защита -----------------------------------------------------------------
+@pytest.mark.parametrize("declared", [True, False])
+def test_too_much_data_is_refused_even_when_its_size_is_not_declared(api, monkeypatch, declared):
+    monkeypatch.setattr("skala.app._MAX_JSON", 2000)
+    body = json.dumps({"title": "x" * 5000}).encode()
+    pieces = body if declared else iter([body[:1500], body[1500:3000], body[3000:]])
+    r = api.post("/api/projects", content=pieces, headers={"content-type": "application/json"})
+    assert r.status_code == 413 and "большой" in r.json()["error"]
+    assert api.get("/api/projects").json() == []
+
+
 def test_other_sites_cannot_reach_the_program(api):
     body = {"title": "x"}
     assert api.get("/api/projects", headers={"Host": "evil.example"}).status_code == 403
@@ -411,6 +456,18 @@ def test_no_room_for_the_model_is_explained(api, monkeypatch):
     monkeypatch.setattr("skala.setup._free", lambda _p: 1000)
     r = api.post("/api/setup", json={"what": "model"})
     assert r.status_code == 400 and "места" in r.json()["error"]
+
+
+def test_unfinished_uploads_of_last_week_are_swept_when_the_program_opens(paths, engine, web):
+    left = paths.temp / "0a1b2c3d.upload"
+    left.write_bytes(b"1")
+    os.utime(left, (time.time() - 7 * 86400,) * 2)
+    create_app(paths, engine=engine, web_dist=web)
+    for _ in range(100):
+        if not left.exists():
+            return
+        time.sleep(0.02)
+    raise AssertionError("недокачанная запись осталась на диске")
 
 
 def test_quit_button_stops_the_program(paths, engine, web):

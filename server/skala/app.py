@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import logging
 import re
@@ -34,14 +35,17 @@ from .pictures import PictureError, Pictures
 from .pptx_export import build_pptx
 from .pptx_import import ImportFailed, read_pptx
 from .setup import SetupError, connect
-from .storage import Conflict, NotFound, ProjectStore
+from .storage import Conflict, Damaged, NotFound, ProjectStore, sweep
 from .supplies import Supplies
 
 log = logging.getLogger("skala.http")
 
 _LOCAL = {"127.0.0.1", "localhost", "[::1]"}
 _COMPUTER_ONLY = ("/api/quit", "/api/phone", "/api/setup")  # только с самого компьютера, не с телефона и не через сервер
+_UPLOADS = ("/api/audio", "/api/assets", "/api/import")
 _MAX_JSON = 40 * 1024 * 1024
+_TOO_BIG = "Файл слишком большой."
+_INCOMPLETE = "Программа получила неполные данные. Обновите страницу."
 _CSP = (
     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
     "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -70,6 +74,7 @@ class Guard:
         self.seen()
         h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         host = h.get("host", "")
+        limit = max(MAX_AUDIO_BYTES, MAX_IMPORT_BYTES) + (1 << 20) if scope["path"] in _UPLOADS else _MAX_JSON
         problem = None
         remote = scope.get("skala.trusted")  # пропуск выдают вход с телефона и вход по паролю
         if not remote and _host_name(host) not in _LOCAL:
@@ -82,11 +87,20 @@ class Guard:
                 problem = 403, "Запрос с другого сайта отклонён."
             else:
                 length = int(h["content-length"]) if h.get("content-length", "").isdigit() else 0
-                upload = scope["path"] in ("/api/audio", "/api/assets", "/api/import")
-                if length > (max(MAX_AUDIO_BYTES, MAX_IMPORT_BYTES) + (1 << 20) if upload else _MAX_JSON):
-                    problem = 413, "Файл слишком большой."
+                if length > limit:
+                    problem = 413, _TOO_BIG
         if problem:
             return await JSONResponse({"error": problem[1]}, problem[0])(scope, receive, send)
+        got = 0
+
+        async def counted():
+            """Размер в заголовке могли и не назвать, поэтому считаем то, что пришло на самом деле."""
+            nonlocal got
+            message = await receive()
+            got += len(message.get("body") or b"")
+            if got > limit:
+                raise HTTPException(413)
+            return message
 
         async def reply(message):
             if message["type"] == "http.response.start":
@@ -98,7 +112,7 @@ class Guard:
                 message = {**message, "headers": [*message["headers"], *extra]}
             await send(message)
 
-        await self.app(scope, receive, reply)
+        await self.app(scope, counted, reply)
 
 
 def file_name(title: str, default: str = "Презентация") -> str:
@@ -146,6 +160,7 @@ def create_app(
         look_at_engine()
 
     threading.Thread(target=look_at_engine, daemon=True, name="skala-asr-check").start()
+    threading.Thread(target=sweep, args=(paths,), daemon=True, name="skala-sweep").start()
     supplies = Supplies(paths.home, look_again, lambda: connect(), lambda: engine.unload())
     # Страница в окне настольной версии ещё и разговаривает с самим окном.
     policy = f"{_CSP}; connect-src 'self' http://ipc.localhost" if IN_WINDOW else _CSP
@@ -165,13 +180,26 @@ def create_app(
     app.add_exception_handler(AudioMissing, lambda _r, e: say(404, str(e)))
     app.add_exception_handler(NotFound, lambda _r, _e: say(404, "Презентация не найдена. Возможно, её удалили в другом окне."))
     app.add_exception_handler(Conflict, lambda _r, e: say(409, str(e), current=e.current))
-    app.add_exception_handler(RequestValidationError, lambda _r, _e: say(400, "Программа получила неполные данные. Обновите страницу."))
-    app.add_exception_handler(HTTPException, lambda _r, e: say(e.status_code, "Такой страницы нет."))
+    app.add_exception_handler(Damaged, lambda _r, e: say(422, str(e)))
+    app.add_exception_handler(RequestValidationError, lambda _r, _e: say(400, _INCOMPLETE))
 
     @app.exception_handler(Exception)
     async def unexpected(_r: Request, e: Exception):
         log.error("необработанная ошибка", exc_info=e)
         return say(500, "Что-то сломалось внутри программы. Подробности записаны в журнал.")
+
+    @app.exception_handler(OSError)
+    async def disk(r: Request, e: OSError):
+        if e.errno != errno.ENOSPC:
+            return await unexpected(r, e)
+        log.error("на диске кончилось место", exc_info=e)
+        return say(507, "На диске кончилось место. Освободите его и попробуйте ещё раз.")
+
+    @app.exception_handler(HTTPException)
+    async def refused(r: Request, e: HTTPException):
+        if isinstance(e.__cause__, OSError):  # файл не поместился, пока его принимали
+            return await disk(r, e.__cause__)
+        return say(e.status_code, {404: "Такой страницы нет.", 405: "Такой страницы нет.", 413: _TOO_BIG}.get(e.status_code, _INCOMPLETE))
 
     # --- состояние ------------------------------------------------------------
     @app.get("/api/status")
@@ -221,6 +249,10 @@ def create_app(
     def projects():
         return store.list()
 
+    @app.get("/api/damaged")
+    def damaged():
+        return store.damaged()
+
     @app.post("/api/projects", status_code=201)
     def create(data: Annotated[dict[str, Any], Body()]):
         return store.create(data)
@@ -241,6 +273,10 @@ def create_app(
     @app.post("/api/projects/{pid}/restore")
     def restore(pid: str):
         return store.restore(pid)
+
+    @app.post("/api/projects/{pid}/repair")
+    def repair(pid: str):
+        return store.repair(pid)
 
     @app.post("/api/projects/{pid}/duplicate", status_code=201)
     def duplicate(pid: str):
