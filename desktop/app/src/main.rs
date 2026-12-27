@@ -56,6 +56,8 @@ pub struct Shell {
     pub saved: Mutex<Option<PathBuf>>,
     server: Mutex<Option<Server>>,
     splash: Mutex<Splash>,
+    /// Занят, пока программа открывается.
+    starting: Mutex<()>,
     /// Сигнал, которого ждёт запускатель, пока версия на испытании.
     trial: Mutex<Option<String>>,
     leaving: AtomicBool,
@@ -280,6 +282,8 @@ fn begin(app: &AppHandle, take: bool) {
     let app = app.clone();
     thread::spawn(move || {
         let shell = app.state::<Shell>();
+        // Кнопку нажали дважды: второй сервер помешал бы первому открыться.
+        let Ok(_turn) = shell.starting.try_lock() else { return };
         shell.say("", "Открываю программу…", &[]);
         if let Some(found) = server::find(&shell.home) {
             if !take {
@@ -469,6 +473,7 @@ fn main() {
         saved: Mutex::default(),
         server: Mutex::default(),
         splash: Mutex::new(Splash { text: "Открываю программу…".into(), ..Splash::default() }),
+        starting: Mutex::default(),
         trial: Mutex::new(env::var("SKALA_TRIAL").ok()),
         leaving: AtomicBool::new(false),
         heard: AtomicBool::new(false),

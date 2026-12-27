@@ -25,7 +25,10 @@ try {
     process.kill(pid(`${NOW}\\Skala.exe`)); await quiet(5000); step("окно сняли в диспетчере: сервер закрылся вместе с ним");
     open(home); let p = await main(); process.kill(pid("skala-server.exe")); p.close();
     const s = await splash("Программа неожиданно остановилась"); await sleep(300); await s.shot(shot("stopped"));
-    await s.click({ css: "button", text: "Открыть снова" }); s.close(); p = await main(); step("сервер упал: окно объяснило и открыло программу снова"); await leave(p);
+    const was = log(home).length; // люди щёлкают дважды: второе нажатие не должно поднимать второй сервер, пока первый открывается
+    assert.equal(await s.js("(() => { const b = document.querySelector('#actions button'); b.click(); b.click(); return b.textContent; })()"), "Открыть снова"); s.close(); p = await main(); await sleep(1500);
+    assert.equal(log(home).slice(was).match(/сервер/g).length, 1, log(home).slice(was)); assert.equal(processes().filter((x) => x.path.endsWith("skala-server.exe")).length, 1);
+    step("сервер упал: окно объяснило, двойной щелчок открыл программу снова, и только один раз"); await leave(p);
   });
   await part("2", async () => {
     const taken = createServer().listen(8790, "127.0.0.1"); await sleep(200);
