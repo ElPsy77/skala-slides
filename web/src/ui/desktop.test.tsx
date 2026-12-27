@@ -11,6 +11,7 @@ import { useToasts } from "../state/toasts";
 import { DesktopHost, newsText } from "./Desktop";
 import { Home } from "./Home";
 import { openHall } from "./launch";
+import { SettingsDialog } from "./Settings";
 import { ModelNotice } from "./Setup";
 import { HistoryDialog } from "./Updates";
 
@@ -183,6 +184,22 @@ test("возврат на прежнюю версию сначала перес�
   expect(asked("updates_get")).toEqual([]);
   await press("Вернуться");
   expect(asked("updates_get")).toEqual([{ version: "1.1.5" }]);
+});
+
+test("пока прежняя версия готовится, окно говорит о возврате, а не об установке", async () => {
+  await show(<HistoryDialog updates={LIST} look={() => {}} onClose={() => {}} />);
+  await act(async () => [...box.querySelectorAll("li")][2]!.querySelector<HTMLButtonElement>(".acts .button")!.click());
+  await press("Вернуться");
+  // Каждый ответ окна приносит новые строки, а не те же самые.
+  const later = { ...structuredClone(LIST), phase: { kind: "getting", version: "1.1.5", done: 1, total: 2, checking: false } } as Updates;
+  await show(<HistoryDialog updates={later} look={() => {}} onClose={() => {}} />);
+  expect(text()).toContain("Вернуться на версию 1.1.5?");
+});
+
+test("настройки честно говорят, что останется после удаления программы", async () => {
+  await show(<SettingsDialog status={STATUS} updates={LIST} look={() => {}} onChange={() => {}} onUpdate={() => {}} onHistory={() => {}} onClose={() => {}} />);
+  // Модель, настройки и прежние версии удаление убирает, если человек поставил галочки: installer/setup.nsi.
+  expect(text()).toContain("При удалении программы презентации, записи и картинки тоже остаются, а про остальное она спросит.");
 });
 
 test("крестик сохраняет правки и закрывает программу", async () => {
