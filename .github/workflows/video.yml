@@ -44,10 +44,54 @@ jobs:
         run: film/bin/python -W ignore site/video/song.py take/songs
       - name: Что в них слышит модель
         run: python -X utf8 site/video/listen.py take/songs
+      - name: Съёмка
+        run: |
+          npm ci --prefix site --no-audit --no-fund
+          SKALA_PYTHON="$(which python)" LC_ALL=C.UTF-8 node site/video/record.mjs take
+      - name: Монтаж
+        run: film/bin/python -W ignore site/video/montage.py take
+      - name: Посмотреть, что вышло
+        run: |
+          mkdir -p look && length=$(python -c "import json; print(json.load(open('take/out/tutorial.json'))['length'])")
+          for i in $(seq 0 23); do ffmpeg -loglevel error -ss "$(python -c "print($length * ($i + 0.5) / 24)")" -i take/out/tutorial.mp4 -frames:v 1 -vf scale=640:-1 "look/$(printf %02d "$i").png"; done
+          ffmpeg -loglevel error -i look/%02d.png -vf tile=4x6 -q:v 6 look/all.jpg
+          for f in look/all.jpg take/song.json; do echo "BEGIN $f"; base64 -w 3000 "$f"; echo "END $f"; done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: Съёмка
-          path: take
+          path: |
+            take/out
+            take/song.json
+            take/ошибка.png
           retention-days: 14
+
+  # Облачному чату готовые файлы не скачать: их хранилище ему закрыто. Поэтому по слову «видео в ветку» в последнем коммите
+  # их кладёт в ту же ветку само задание. Только в claude/…, в main ничего не пишет.
+  keep:
+    name: Положить в ветку
+    needs: film
+    if: startsWith(github.ref, 'refs/heads/claude/') && contains(github.event.head_commit.message, 'видео в ветку')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Съёмка
+          path: film
+      - run: |
+          mkdir -p site/public/videos site/public/images
+          mv film/out/tutorial.* site/public/videos/
+          mv film/out/*.webp site/public/images/
+          mv film/song.json site/src/song.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/public site/src/song.json
+          git commit -m "Видеоинструкция и снимки программы, снятые на GitHub"
+          git push

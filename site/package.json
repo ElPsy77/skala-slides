@@ -1,0 +1,15 @@
+{
+  "name": "skala-slides-site",
+  "private": true,
+  "type": "module",
+  "description": "Сайт «Скалы». Сборке библиотеки не нужны, а эти две нужны только проверкам.",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs",
+    "diagrams": "node diagrams.mjs"
+  },
+  "devDependencies": {
+    "mermaid": "11.17.2",
+    "playwright-core": "1.66.1"
+  }
+}

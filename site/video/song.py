@@ -136,8 +136,8 @@ TEN = "1 .5 .5 1 .5 .5 1 .5 .5 3"
 DAWN_1 = ["Утро встаёт над спящей горой", "Свет разливается тихо вдаль", "Ты говоришь как прежде со мной", "Тает под солнцем моя печаль"]
 DAWN_C = ["Радость моя навеки в Тебе", "Сердце моё опять поёт", "Ты на моей стороне всегда", "Крепкая под ногами скала"]
 DAWN_2 = ["Вечер укроет долины внизу", "Звёзды зажгутся опять вверху", "Имя Твоё я с собой несу", "Песню пою в тишине ночной"]
-HOME_1 = ["Ветер по полю листья несёт", "Завтра дорога нас позовёт", "Я не боюсь ни ночи ни дня", "Ты на дороге держишь меня"]
-HOME_C = ["Дом мой не здесь и не вдали", "Дом мой на самом краю земли", "Там где горит в окне огонь", "Там где меня держит ладонь"]
+HOME_1 = ["Ветер по полю листья несёт", "Снова дорога нас позовёт", "Я не боюсь ни ночи ни дня", "Ты на дороге держишь меня"]
+HOME_C = ["Где-то вдали горит огонь", "Дверь открывает Твоя ладонь", "Путь мой домой светлее дня", "Ты на пороге ждёшь меня"]
 
 
 def fit(line: str, tune: list[tuple[str, float]]) -> list[tuple[str, float]]:
@@ -199,6 +199,20 @@ def record(parts: list[tuple[list[str], list]], beat: float) -> np.ndarray:
     return mix * fade / np.abs(mix).max() * 0.92
 
 
+def background(seconds: float, beat: float) -> np.ndarray:
+    """Тихая музыка под всю инструкцию: те же аккорды без голоса."""
+    bar = 3 * beat
+    y = np.zeros(int((seconds + 3) * RATE))
+    for n in range(int(seconds / bar)):
+        low, notes = CHORDS[("G", "Em", "C", "D", "G", "Em", "Am", "D")[n // 2 % 8]]
+        rows = [(0.0, pluck(hz(low), 2.4, 0.5), 0.3), (0.0, pad([hz(x) for x in notes], bar + 0.6), 0.05)]
+        rows += [(i * beat / 2, pluck(hz(notes[(i - 1) % 3]), 1.5, 0.45), 0.1) for i in range(1, 6) if (n + i) % 4]
+        for at, sound, gain in rows:
+            a = int((n * bar + at) * RATE)
+            y[a : a + len(sound)] += sound[: len(y) - a] * gain
+    return y / np.abs(y).max() * 0.7
+
+
 def save(folder: Path, name: str, y: np.ndarray) -> Path:
     raw, out = folder / "raw.wav", folder / f"{name}.mp3"
     with wave.open(str(raw), "wb") as w:
@@ -215,9 +229,9 @@ def main(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     # Поют припев трижды, а в тексте он стоит дважды: программа заметит и это.
     dawn = record([(DAWN_1, VERSE), (DAWN_C, CHORUS), (DAWN_2, VERSE), (DAWN_C, CHORUS), (DAWN_C, CHORUS)], beat=0.46)
-    # «Там, где меня ждёт Твоя ладонь» написано в тексте, а поют «держит ладонь».
+    # В тексте (record.mjs) написано «Завтра дорога нас позовёт», а поют «Снова».
     home = record([(HOME_1, VERSE), (HOME_C, CHORUS)], beat=0.44)
-    for name, y in (("Песня рассвета", dawn), ("Дорога домой", home)):
+    for name, y in (("Песня рассвета", dawn), ("Дорога домой", home), ("фон", background(200, 0.6))):
         print(f"{save(folder, name, y).name}: {len(y) / RATE:.0f} с")
 
 
