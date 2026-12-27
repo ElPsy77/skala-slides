@@ -88,6 +88,15 @@ mod tests {
         assert!(keys.check(b"x", &old.sign(b"x")).is_ok() && keys.check(b"x", &new.sign(b"x")).is_ok());
     }
 
+    /// Испорченную строку программа пропускает молча. Без этой проверки о ней узнали бы уже у людей: обновления бы не ставились.
+    #[test]
+    fn every_line_of_the_key_file_is_a_key() {
+        let file = include_str!("../../updates.pub");
+        let lines = file.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).count();
+        assert!(lines > 0, "в updates.pub нет ни одного ключа");
+        assert_eq!(Keys::parse(file).0.len(), lines, "в updates.pub есть строка, которая не читается");
+    }
+
     #[test]
     fn without_a_key_nothing_is_believed() {
         let keys = Keys::parse("# пока пусто\n");
