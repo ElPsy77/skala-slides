@@ -42,6 +42,7 @@ export interface Style extends SlideStyle {
   caption: boolean;
 }
 
+// TODO: строка перевода под текстом, необязательная: docs/ROADMAP.md, раздел 7.6
 export interface Slide {
   id: string;
   lines: string[];

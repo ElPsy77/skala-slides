@@ -48,7 +48,7 @@ def tokens_to_words(tokens, stamps, logprobs, offset: float) -> list[Word]:
     out: list[Word] = []
     for i, r in enumerate(raw):
         p = math.exp(sum(r["lp"]) / len(r["lp"])) if r["lp"] else 0.0
-        end = r["e"] + 0.24
+        end = r["e"] + 0.24  # TODO: конец слова здесь оценка, на пении её никто не мерил: docs/ROADMAP.md, раздел 7.3
         if i + 1 < len(raw):
             end = min(end, max(raw[i + 1]["s"], r["e"] + 0.04))
         out.append({"w": r["w"], "s": round(offset + r["s"], 2), "e": round(offset + end, 2), "p": round(min(1.0, p), 3)})

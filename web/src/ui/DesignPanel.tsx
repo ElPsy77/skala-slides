@@ -118,6 +118,7 @@ export function DesignPanel() {
 
       <section>
         <h3>Готовый вид</h3>
+        {/* TODO: рядом с готовыми свои шаблоны: docs/ROADMAP.md, раздел 2 */}
         <div className="presets">
           <Preset project={project} style={ROCK} name="Камень" active={alike(now, ROCK)} onPick={() => preset(ROCK)} />
           <Preset project={project} style={SUNSET} name="Закат над Скалой" active={alike(now, SUNSET)} onPick={() => preset(SUNSET)} />

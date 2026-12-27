@@ -32,6 +32,7 @@ function difference(a: string, b: string): number {
 
 const enum Step { None, Pair, Extra, Missed, Start }
 
+// TODO: идти за живым пением слово за словом, а не по всей записи сразу: docs/ROADMAP.md, раздел 3
 /** parts: слова строк каждой части, уже приведённые к общему виду. order: как части идут в тексте. */
 export function follow(parts: string[][][], order: number[], heard: string[]): Sung[] {
   const lines = parts.flat();

@@ -5,6 +5,8 @@ import { classify, findStructure, sameBlock } from "./structure";
 import { normalize, tidyLine } from "./text";
 import type { Draft, DraftPart, PartKind } from "./types";
 
+// TODO: читать и писать OpenLyrics, общий формат OpenLP и Quelea: docs/ROADMAP.md, раздел 7.5
+
 export interface Label {
   kind: PartKind | "skip";
   /** Слово автора, если оно отличается от обычного: «Мост» вместо «Бридж». */

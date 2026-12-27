@@ -18,6 +18,7 @@ export function sameBlock(a: string[], b: string[], whole = 0.85, line = 0.6): b
   return a.length !== b.length || a.every((l, i) => similarity(l, b[i]!) >= line);
 }
 
+// TODO: учитывать длину пауз, чтобы отличать вступление и проигрыш: docs/ROADMAP.md, раздел 7.4
 /** Роли по порядку исполнения: groups[i] — номер текста, который поют i-м. */
 export function classify(groups: number[], size: (group: number) => number = () => 1): Map<number, PartKind> {
   const info = new Map<number, { count: number; runs: number; first: number }>();

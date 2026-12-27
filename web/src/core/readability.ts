@@ -14,6 +14,7 @@ export function readableFrom(size: number, font: string, screen: number): number
   return ((size * (CAP_HEIGHT[font] ?? 0.7)) / 1920) * screen * COMFORT;
 }
 
+// TODO: свет в зале ослабляет контраст, а здесь он как на мониторе: docs/ROADMAP.md, раздел 1
 export function contrast(a: string, b: string): number {
   const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
   return (x + 0.05) / (y + 0.05);

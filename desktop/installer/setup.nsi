@@ -118,6 +118,7 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "«Скале» нужна Windows 11." /SD IDOK
     Quit
   ${EndIf}
+  ; TODO: пройти проверку на Windows 10 и убрать этот вопрос: docs/ROADMAP.md, раздел 4
   ${IfNot} ${AtLeastBuild} 22000
     MessageBox MB_YESNO|MB_ICONQUESTION "«Скала» проверена на Windows 11. На этой версии Windows она может не заработать. Всё равно установить?" /SD IDYES IDYES go
     Quit
