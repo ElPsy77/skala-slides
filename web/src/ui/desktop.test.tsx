@@ -67,6 +67,16 @@ test("окно узнаёт, что главная страница открыл
   expect(asked("updates_check")).toEqual([{ asked: false }]);
 });
 
+test("файл, отпущенный в миг, когда под курсором сменился элемент, главная страница не теряет", async () => {
+  await show(<Home />);
+  // Браузер отдаёт файл, только если отменены оба события. Сменился элемент: последним приходит dragenter.
+  for (const type of ["dragenter", "dragover"]) {
+    const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"] } });
+    await act(async () => box.querySelector("h1")!.dispatchEvent(e));
+    expect([type, e.defaultPrevented]).toEqual([type, true]);
+  }
+});
+
 test("в предложении обновиться видно, что было, что будет, сколько скачивать и что изменилось", async () => {
   await show(<Home />);
   expect(text()).toContain("Доступна новая версия «Скалы»");

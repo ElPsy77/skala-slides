@@ -148,6 +148,10 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
   }
 
   const ready = status?.asr?.ready;
+  const hover = (e: DragEvent) => {
+    e.preventDefault(); // и dragenter, и dragover: почему оба, сказано в Home.tsx
+    setOver(true);
+  };
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
@@ -190,7 +194,7 @@ export function AddSong({ start, onClose }: { start: { file?: File; song?: strin
             <input ref={picker} type="file" hidden accept={AUDIO_ACCEPT} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void fromFile(f); }} />
             <button
               type="button" className={`zone ${over ? "over" : ""}`} disabled={ready === false} onClick={() => picker.current!.click()}
-              onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
+              onDragEnter={hover} onDragOver={hover} onDragLeave={() => setOver(false)} onDrop={drop}
             >
               <FileAudio size={30} strokeWidth={1.5} />
               <strong>Выберите файл или перетащите его сюда</strong>

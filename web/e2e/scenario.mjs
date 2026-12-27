@@ -119,6 +119,16 @@ async function scenario(browser) {
     assert.deepEqual(await texts(), before);
     step("PowerPoint скачан и открыт обратно без потерь");
 
+    await page.goto(site, { waitUntil: "networkidle" });
+    const mouse = await context.newCDPSession(page);
+    const middle = async (css) => { const b = await page.locator(css).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    // Отпускают в движении: под курсором уже не тот элемент, над которым файл был мгновение назад.
+    const [from, to] = [await middle(".home h1"), await middle(".home > header")];
+    for (const [type, at] of [["dragEnter", from], ["dragOver", from], ["drop", to]]) await mouse.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [pptx], dragOperationsMask: 1 } });
+    await areas.first().waitFor();
+    assert.deepEqual(await texts(), before);
+    step("файл, брошенный на главную страницу в движении, открылся");
+
     await page.getByLabel("Как начать показ").click();
     const [hall] = await Promise.all([context.waitForEvent("page"), page.getByRole("menuitem", { name: /В отдельном окне/ }).click()]);
     await hall.locator(".output svg").first().waitFor();

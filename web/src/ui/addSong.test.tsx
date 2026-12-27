@@ -58,6 +58,15 @@ test("файл принят, но без ответа о языке програ
   expect(heard).not.toHaveBeenCalled();
 });
 
+test("запись, отпущенная в миг, когда под курсором сменился элемент, не теряется", async () => {
+  await open({});
+  for (const type of ["dragenter", "dragover"]) {
+    const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"] } });
+    await act(async () => box.querySelector(".zone strong")!.dispatchEvent(e));
+    expect([type, e.defaultPrevented]).toEqual([type, true]);
+  }
+});
+
 test("перерисовка экрана ничего не запускает сама", async () => {
   await open({ file: file() });
   await choose("ru");

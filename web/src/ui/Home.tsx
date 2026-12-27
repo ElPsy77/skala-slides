@@ -183,6 +183,12 @@ export function Home() {
       setBusy("");
     }
   };
+  // Отменяем и dragenter, и dragover. Иначе файл, отпущенный в миг, когда под курсором сменился элемент, браузер не отдаст, а подсказка останется на экране.
+  const hover = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setOver(true);
+  };
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
@@ -200,7 +206,7 @@ export function Home() {
   }
   const empty = cards?.length === 0;
   return (
-    <main className="home scroll" onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={drop}>
+    <main className="home scroll" onDragEnter={hover} onDragOver={hover} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={drop}>
       <header>
         <img src="/resources/brand/wordmark-milk.svg" alt="Скала" />
         <span className="grow" />
