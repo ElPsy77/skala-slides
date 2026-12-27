@@ -123,32 +123,21 @@ npx.cmd --yes "@tauri-apps/cli@2" signer generate -w "$env:USERPROFILE\skala-key
 ```
 
 2. Открытый ключ, файл `skala.key.pub`, вписать отдельной строкой в `desktop/updates.pub`. Он не секретный.
-3. Завести на GitHub место для секретов и открыть его только ветке `main`: из любой другой ключ будет не достать.
+3. Завести на GitHub место для секретов: [Settings → Environments](https://github.com/ElPsy77/skala-slides/settings/environments) → New environment, имя `release`. В разделе Deployment branches and tags выбрать Selected branches and tags и добавить правило `main`: из любой другой ветки ключ будет не достать.
+4. Там же, в Environment secrets, добавить два секрета: `SKALA_SIGN_KEY` с содержимым файла `skala.key` и `SKALA_SIGN_PASSWORD` с паролем. Команда скопирует ключ, вставлять его можно только на эту страницу. Потом скопируйте любое слово, чтобы ключ не остался в буфере.
 
 ```powershell
-gh api -X PUT repos/ElPsy77/skala-slides/environments/release -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+Get-Content "$env:USERPROFILE\skala-key\skala.key" -Raw | Set-Clipboard
 ```
+
+5. Проверить пароль, записанный на бумаге: подписать им любой файл. Если пароль не тот, команда так и скажет.
 
 ```powershell
-gh api -X POST repos/ElPsy77/skala-slides/environments/release/deployment-branch-policies -f name=main -f type=branch
+npx.cmd --yes "@tauri-apps/cli@2" signer sign -f "$env:USERPROFILE\skala-key\skala.key" "$env:USERPROFILE\skala-key\skala.key.pub"
 ```
 
-4. Положить туда закрытый ключ и пароль. Вторая команда спросит пароль сама:
-
-```powershell
-Get-Content "$env:USERPROFILE\skala-key\skala.key" -Raw | gh secret set SKALA_SIGN_KEY --env release --repo ElPsy77/skala-slides
-```
-
-```powershell
-gh secret set SKALA_SIGN_PASSWORD --env release --repo ElPsy77/skala-slides
-```
-
-5. Сохранить `skala.key` и пароль на двух носителях вне компьютера, например на двух флешках.
-6. Разрешить выпуски:
-
-```powershell
-gh variable set SKALA_RELEASES --body on --repo ElPsy77/skala-slides
-```
+6. Сохранить `skala.key` на двух носителях вне компьютера, например на двух флешках, а пароль отдельно от них.
+7. Разрешить выпуски: [Settings → Secrets and variables → Actions → Variables](https://github.com/ElPsy77/skala-slides/settings/variables/actions) → New repository variable, `SKALA_RELEASES` со значением `on`.
 
 **Ключи не от одной пары** или открытый забыли вписать: выпуск остановится на подписи, и люди ничего не увидят. Иначе с такой версии никто уже не смог бы обновиться.
 
