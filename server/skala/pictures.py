@@ -12,6 +12,7 @@ from typing import Any, BinaryIO
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .config import MAX_IMAGE_BYTES, Paths
+from .storage import write_atomic
 
 _ID = re.compile(r"^[0-9a-f]{24}$")
 _MAX_SIDE = (3840, 2160)
@@ -49,7 +50,7 @@ class Pictures:
         else:  # пересохранение заодно убирает координаты съёмки
             suffix = ".jpg"
             im.convert("RGB").save(out, "JPEG", quality=92, subsampling=0)
-        (self.folder / f"{pid}{suffix}").write_bytes(out.getvalue())
+        write_atomic(self.folder / f"{pid}{suffix}", out.getvalue())
         return {"id": pid, "width": im.width, "height": im.height}
 
     def adopt(self, name: str, data: bytes) -> bool:
@@ -64,7 +65,7 @@ class Pictures:
         if MIME[f".{ext}"] != Image.MIME.get(im.format or ""):
             return False
         if self.path(stem) is None:
-            (self.folder / name).write_bytes(data)
+            write_atomic(self.folder / name, data)
         return True
 
 

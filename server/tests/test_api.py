@@ -19,6 +19,7 @@ from skala.app import create_app
 from skala.asr.engine import LANGUAGES, NoVoice
 from skala.config import RESOURCES, Paths
 from skala.links import LinkError
+from skala.pictures import Pictures
 from skala.setup import Item
 from test_pptx import deck
 
@@ -228,6 +229,23 @@ def test_phone_photo_is_turned_the_right_way(api):
 def test_not_a_picture(api):
     r = api.post("/api/assets", files={"file": ("a.png", b"nope")})
     assert r.status_code == 400 and "JPG" in r.json()["error"]
+
+
+def test_full_disk_never_spoils_a_picture(home, full_disk):
+    pictures, data = Pictures(home), picture((640, 360))
+    a = pictures.add(io.BytesIO(data))
+    whole = pictures.path(a["id"]).read_bytes()
+    with full_disk(home.assets), pytest.raises(OSError):
+        pictures.add(io.BytesIO(data))
+    assert pictures.path(a["id"]).read_bytes() == whole
+
+
+def test_picture_that_did_not_fit_comes_whole_the_second_time(home, full_disk):
+    pictures, pid, data = Pictures(home), "a" * 24, picture((640, 360))
+    with full_disk(home.assets), pytest.raises(OSError):
+        pictures.adopt(f"{pid}.png", data)
+    assert pictures.adopt(f"{pid}.png", data)
+    assert pictures.path(pid).read_bytes() == data
 
 
 # --- экспорт и импорт ---------------------------------------------------------

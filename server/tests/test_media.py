@@ -50,6 +50,18 @@ def test_same_file_is_stored_once(lib, tmp_path):
     assert a["id"] == b["id"] and b["name"] == "б.mp3"
 
 
+def test_full_disk_never_spoils_a_recording(lib, tmp_path, full_disk):
+    data = write_audio(tmp_path, "mp3").read_bytes()
+    a = lib.add(io.BytesIO(data), "а.mp3")
+    with full_disk(lib.paths.audio):
+        with pytest.raises(OSError):
+            lib.add(io.BytesIO(data), "б.mp3")
+        with pytest.raises(OSError):
+            lib.peaks(a["id"])
+    assert lib.meta(a["id"]) == a
+    assert max(lib.peaks(a["id"])) == pytest.approx(1, abs=0.05)
+
+
 def test_document_instead_of_audio_is_explained(lib):
     with pytest.raises(MediaError, match="не похож на аудио"):
         lib.add(io.BytesIO(b"%PDF-1.7 not audio at all" * 50), "ноты.pdf")

@@ -16,6 +16,7 @@ import av.error
 import numpy as np
 
 from .config import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, Paths
+from .storage import write_atomic
 
 _AID = re.compile(r"^[0-9a-f]{24}$")
 # Что современные браузеры проигрывают сами
@@ -185,7 +186,7 @@ class AudioLibrary:
                 "duration": round(seconds, 3),
                 "codec": codec,
             }
-        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        write_atomic(d / "meta.json", json.dumps(meta, ensure_ascii=False))
         return meta
 
     def peaks(self, aid: str) -> list[float]:
@@ -193,7 +194,7 @@ class AudioLibrary:
         saved = self._dir(aid) / "peaks.json"
         if not saved.exists():
             level = _loudness(decode(self.source(aid), 8000, "mono")[0])
-            saved.write_text(json.dumps(level), encoding="utf-8")
+            write_atomic(saved, json.dumps(level))
         return json.loads(saved.read_text(encoding="utf-8"))
 
     def playable(self, aid: str) -> Path:
