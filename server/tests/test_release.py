@@ -3,6 +3,10 @@
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,6 +46,20 @@ def test_finished_version_is_released_once():
     assert release.number("stable", "1.3.0", ["v1.2.0", "v1.3.0-beta.57"], 1) == "1.3.0"
     with pytest.raises(SystemExit, match="уже выпущена"):
         release.number("stable", "1.3.0", ["v1.3.0"], 1)
+
+
+def test_build_gets_the_number_and_nothing_else(tmp_path):
+    """Перед выпуском номер сверяет bash. Windows закончила бы строку знаками \\r\\n, и лишний \\r сорвал бы выпуск на последнем задании."""
+    from skala import __version__
+
+    for name in ("desktop/release.py", "server/skala/__init__.py"):
+        (tmp_path / name).parent.mkdir(parents=True)
+        shutil.copy2(DESKTOP.parent / name, tmp_path / name)
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    command = [sys.executable, tmp_path / "desktop" / "release.py", "number", "beta"]
+    said = subprocess.run(command, check=True, capture_output=True, env={**os.environ, "GITHUB_RUN_NUMBER": "7"}).stdout
+    assert said == f"{__version__}-beta.7\n".encode()
+    assert f'"{__version__}-beta.7"' in (tmp_path / "server/skala/__init__.py").read_text(encoding="utf-8")
 
 
 def test_description_is_taken_from_the_changelog():
