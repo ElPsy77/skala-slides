@@ -1,5 +1,7 @@
 /** Начало показа: полный экран на проекторе, а рядом с редактором — окно пульта. */
 import { otherScreen, type ScreenKind } from "../core/screens";
+import { desktop } from "../state/desktop";
+import { toast } from "../state/toasts";
 
 interface ScreenPlace extends ScreenKind {
   availLeft: number;
@@ -37,6 +39,8 @@ export async function knowScreens(): Promise<void> {
 export type Way = "second" | "here" | "window" | "ask";
 export function wayToShow(): Way {
   if (!twoScreens()) return "here";
+  // Окно настольной версии само ставит зал на второй экран, а пульт остаётся здесь. Спрашивать разрешение не у кого.
+  if (desktop) return "window";
   if (details) return otherScreen(details.screens, details.currentScreen) ? "second" : "here";
   return refused ? "window" : "ask";
 }
@@ -68,5 +72,9 @@ export function launch(id: string, way: "second" | "here"): void {
   window.open(`/operator/${id}`, "skala-operator", place(desk.availLeft + Math.round((desk.availWidth - w) / 2), desk.availTop + Math.round((desk.availHeight - h) / 2), w, h));
 }
 
-/** Окно для проектора: его переносят на второй экран мышью. */
-export const openHall = (id: string): boolean => !!window.open(`/show/${id}`, "skala-hall", place(80, 80, 960, 540));
+/** Окно для проектора: в браузере его переносят на второй экран мышью, а окно настольной версии ставит его туда само. */
+export function openHall(id: string): boolean {
+  if (!desktop) return !!window.open(`/show/${id}`, "skala-hall", place(80, 80, 960, 540));
+  desktop.openHall(id, true).catch(() => toast("Экран для зала не открылся. Нажмите «Окно для зала» ещё раз.", { tone: "error" }));
+  return true;
+}

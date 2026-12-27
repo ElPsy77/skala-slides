@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Скала",
+  "identifier": "io.github.elpsy77.skala-slides",
+  "build": { "frontendDist": "pages" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "capabilities": ["splash", "program", "hall"],
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": { "active": false, "icon": ["../icons/icon.ico", "../icons/icon.png"] }
+}

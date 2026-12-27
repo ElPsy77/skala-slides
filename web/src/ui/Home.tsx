@@ -1,4 +1,4 @@
-import { AudioLines, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Power, Smartphone, Trash2 } from "lucide-react";
+import { AudioLines, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Power, RefreshCw, Settings, Smartphone, Trash2 } from "lucide-react";
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { coverScene } from "../core/cover";
 import { projectFromSlides } from "../core/fromSlides";
@@ -6,16 +6,22 @@ import { freeTitle } from "../core/names";
 import { newProject, readProject } from "../core/project";
 import type { Project } from "../core/types";
 import { api, download, errorText, type ProjectCard, type Status } from "../state/api";
+import { desktop } from "../state/desktop";
 import { payload, settled } from "../state/editor";
 import { measure, useFonts } from "../state/fonts";
 import { bringSong } from "../state/incoming";
 import { go } from "../state/router";
 import { toast } from "../state/toasts";
-import { Button, Dialog, Menu } from "./bits";
+import { Button, Dialog, IconButton, Menu } from "./bits";
+import { reportReady } from "./Desktop";
+import { tellSaved } from "./dialogs";
 import { AUDIO_ACCEPT, DECK_ACCEPT, kindOf } from "./files";
 import "./home.css";
 import { PhoneDialog } from "./Phone";
+import { SettingsDialog } from "./Settings";
+import { ModelNotice } from "./Setup";
 import { SlideView } from "./SlideView";
+import { HistoryDialog, UpdateDialog, useUpdates } from "./Updates";
 import { slides, songs, when } from "./words";
 
 function sunday(): string {
@@ -46,7 +52,7 @@ export async function importDeck(file: File): Promise<Project> {
 function StatusLine({ status }: { status: Status | null }) {
   const asr = status?.asr;
   if (!status || asr === null) return <span className="muted small">Проверяю распознавание…</span>;
-  if (!asr?.ready) return <span className="small warn">Распознавание не установлено. Запустите файл «install» в папке программы</span>;
+  if (!asr?.ready) return <span className="small muted">Песни пока не распознаются</span>;
   return <span className="muted small">Распознавание работает на {asr.device === "cuda" ? "видеокарте" : "процессоре"}{!status.remote && ", без интернета"}</span>;
 }
 
@@ -83,7 +89,7 @@ function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
           items={[
             { label: "Переименовать", icon: <Pencil size={16} />, run: () => setRenaming(true) },
             { label: "Сделать копию", icon: <Copy size={16} />, run: act(() => api.duplicate(card.id)) },
-            { label: "Скачать файл проекта", icon: <Download size={16} />, run: act(() => download(`/api/projects/${card.id}/file`)) },
+            { label: desktop ? "Сохранить файл проекта" : "Скачать файл проекта", icon: <Download size={16} />, run: act(() => download(`/api/projects/${card.id}/file`).then(desktop ? tellSaved : undefined)) },
             { label: "Удалить", icon: <Trash2 size={16} />, danger: true, apart: true, run: act(remove) },
           ]}
         >
@@ -94,15 +100,33 @@ function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
   );
 }
 
+const LATER = "skala:later";
+/** Человек нажал «Позже»: об этой же версии напоминаем не раньше чем через сутки. Кнопка вверху остаётся.
+ *  А с версии, с которой он ушёл сам, не напоминаем вовсе. */
+const postpone = (version: string, forever = false) => localStorage.setItem(LATER, JSON.stringify({ version, until: forever ? null : Date.now() + 86_400_000 }));
+function postponed(version: string): boolean {
+  try {
+    const x = JSON.parse(localStorage.getItem(LATER) ?? "null");
+    return x?.version === version && (x.until === null || Date.now() < x.until);
+  } catch {
+    return false;
+  }
+}
+
+type Window = "" | "phone" | "leave" | "settings" | "update" | "history";
+
 export function Home() {
   const [cards, setCards] = useState<ProjectCard[] | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
   const [over, setOver] = useState(false);
-  const [leaving, setLeaving] = useState<"" | "ask" | "done">("");
-  const [phone, setPhone] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [open, setOpen] = useState<Window>("");
+  const { updates, look } = useUpdates();
+  const [calm, setCalm] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const close = () => setOpen("");
   useFonts(["Arial", "Montserrat", ...(cards ?? []).map((c) => c.cover?.style?.font ?? "Arial")]);
 
   const load = useCallback(() => {
@@ -114,12 +138,31 @@ export function Home() {
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
   }, [load]);
-  useEffect(() => {
-    let timer = 0;
-    const ask = () => api.status().then((s) => { setStatus(s); if (s.asr === null) timer = window.setTimeout(ask, 700); }, () => { timer = window.setTimeout(ask, 4000); });
-    void ask();
-    return () => clearTimeout(timer);
+  const timer = useRef(0);
+  const ask = useCallback(() => {
+    clearTimeout(timer.current);
+    api.status().then((s) => { setStatus(s); if (s.asr === null) timer.current = window.setTimeout(ask, 700); }, () => { timer.current = window.setTimeout(ask, 4000); });
   }, []);
+  useEffect(() => {
+    ask();
+    return () => clearTimeout(timer.current);
+  }, [ask]);
+  useEffect(() => {
+    if (!cards || !desktop) return;
+    // Презентации прочитаны, страница на экране: новая версия себя показала. Потом смотрим, нет ли ещё новее.
+    void reportReady(cards.length).then((news) => {
+      if (news?.outcome === "returned") postpone(news.from, true);
+      setCalm(!news); // человеку уже есть что прочитать: предложение обновиться подождёт
+      return desktop!.check(false);
+    }).then(look).catch(() => {});
+  }, [!!cards]);
+  useEffect(() => {
+    if (calm && updates?.offer && !open && !busy && !postponed(updates.offer)) setOpen("update");
+  }, [calm, updates?.offer]);
+  const later = () => {
+    if (updates?.offer) postpone(updates.offer);
+    close();
+  };
 
   const start = async (file: File | null) => {
     if (busy) return;
@@ -140,6 +183,12 @@ export function Home() {
       setBusy("");
     }
   };
+  // Отменяем и dragenter, и dragover. Иначе файл, отпущенный в миг, когда под курсором сменился элемент, браузер не отдаст, а подсказка останется на экране.
+  const hover = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setOver(true);
+  };
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
@@ -147,7 +196,7 @@ export function Home() {
     if (file) void start(file);
   };
 
-  if (leaving === "done") {
+  if (gone) {
     return (
       <main className="broken">
         <h1>Программа закрыта</h1>
@@ -157,17 +206,21 @@ export function Home() {
   }
   const empty = cards?.length === 0;
   return (
-    <main className="home scroll" onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={drop}>
+    <main className="home scroll" onDragEnter={hover} onDragOver={hover} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={drop}>
       <header>
         <img src="/resources/brand/wordmark-milk.svg" alt="Скала" />
         <span className="grow" />
         <StatusLine status={status} />
+        {updates?.offer && <Button onClick={() => setOpen("update")}><RefreshCw size={16} />Обновить до {updates.offer}</Button>}
+        {desktop && <IconButton label="Настройки" onClick={() => setOpen("settings")}><Settings size={18} /></IconButton>}
         {!status?.remote && (
           <Menu
             label="Ещё"
             items={[
-              { label: "Открыть на телефоне", icon: <Smartphone size={16} />, run: () => setPhone(true) },
-              { label: "Завершить работу", icon: <Power size={16} />, apart: true, run: () => setLeaving("ask") },
+              { label: "Открыть на телефоне", icon: <Smartphone size={16} />, run: () => setOpen("phone") },
+              { label: "Настройки", icon: <Settings size={16} />, disabled: !status, run: () => setOpen("settings") },
+              // В своём окне программу закрывают крестиком, как любую другую.
+              ...(desktop ? [] : [{ label: "Завершить работу", icon: <Power size={16} />, apart: true, run: () => setOpen("leave") }]),
               ...(status ? [{ label: `Версия ${status.version}`, apart: true, disabled: true, run: () => {} }] : []),
             ]}
           >
@@ -179,10 +232,12 @@ export function Home() {
         <h1 className="grow">Презентации</h1>
         <input ref={picker} type="file" hidden accept={`${DECK_ACCEPT},${AUDIO_ACCEPT}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void start(f); }} />
         <Button onClick={() => picker.current!.click()} disabled={!!busy}><FileUp size={16} />Открыть файл</Button>
-        <Button kind="primary" onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
+        {/* Главная кнопка на экране одна. Пока нет модели, это её загрузка. */}
+        <Button kind={status?.asr?.ready === false && !status.remote ? "plain" : "primary"} onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
       </div>
       {problem && <p className="problem" role="alert">{problem} <Button kind="quiet" onClick={load}>Повторить</Button></p>}
       {busy && <p className="muted" role="status">{busy}</p>}
+      {status && <ModelNotice status={status} onReady={ask}>Слайды из готового текста можно делать уже сейчас.</ModelNotice>}
       {empty && !problem && (
         <button type="button" className="start" onClick={() => picker.current!.click()}>
           <AudioLines size={36} strokeWidth={1.5} />
@@ -192,9 +247,12 @@ export function Home() {
       )}
       <ul className="cards">{cards?.map((c) => <Card key={c.id} card={c} onChange={load} />)}</ul>
       {over && <div className="drop-here"><p>Отпустите файл: запись станет песней, а презентация откроется для правки</p></div>}
-      {phone && <PhoneDialog onClose={() => setPhone(false)} />}
-      {leaving === "ask" && (
-        <Dialog title="Завершить работу программы?" onClose={() => setLeaving("")} footer={<><Button onClick={() => setLeaving("")}>Остаться</Button><Button kind="primary" onClick={() => void fetch("/api/quit", { method: "POST" }).catch(() => {}).then(() => setLeaving("done"))}>Завершить</Button></>}>
+      {open === "phone" && <PhoneDialog onClose={close} />}
+      {open === "settings" && status && <SettingsDialog status={status} updates={updates} look={look} onChange={ask} onUpdate={() => setOpen("update")} onHistory={() => setOpen("history")} onClose={close} />}
+      {open === "update" && updates && <UpdateDialog updates={updates} look={look} onClose={later} onHistory={() => setOpen("history")} />}
+      {open === "history" && updates && <HistoryDialog updates={updates} look={look} onClose={close} />}
+      {open === "leave" && (
+        <Dialog title="Завершить работу программы?" onClose={close} footer={<><Button onClick={close}>Остаться</Button><Button kind="primary" onClick={() => void fetch("/api/quit", { method: "POST" }).catch(() => {}).then(() => setGone(true))}>Завершить</Button></>}>
           <p className="muted">Презентации сохранены. Программа выгрузится из памяти до следующего запуска.</p>
         </Dialog>
       )}

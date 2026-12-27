@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urljoin
 import httpx
 
 from .config import MAX_AUDIO_BYTES
+from .setup import trust
 
 
 class LinkError(Exception):
@@ -133,7 +134,7 @@ def fetch(
     url = direct_url(text)
     headers = {"User-Agent": "Mozilla/5.0 (compatible; audio-import)", "Accept": "audio/*,*/*;q=0.8"}
     try:
-        with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=12), headers=headers) as client:
+        with httpx.Client(transport=transport, timeout=httpx.Timeout(30, connect=12), headers=headers, verify=trust()) as client:
             if _is(urlsplit(url).hostname or "", _YANDEX_DISK):
                 api = "https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=" + quote(url, safe="")
                 _check_public(api, resolve)

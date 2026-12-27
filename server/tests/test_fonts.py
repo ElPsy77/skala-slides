@@ -33,6 +33,8 @@ def test_font_with_a_reserved_name_is_not_changed():
 @pytest.mark.skipif(sys.platform != "win32", reason="список шрифтов системы читается только в Windows")
 def test_installed_fonts_are_found_quickly(tmp_path):
     """Список нужен к открытию страницы, а шрифтов в Windows сотни."""
+    # Первый проход поднимает файлы с диска. На машине GitHub это от трёх до семи секунд, а сама программа тратит меньше секунды.
+    FontList(RESOURCES, tmp_path / "first.json").installed()
     started = time.time()
     found = {f["family"]: f for f in FontList(RESOURCES, tmp_path / "fonts.json").installed()}
     assert time.time() - started < 6

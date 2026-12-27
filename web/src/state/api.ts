@@ -1,5 +1,6 @@
 import type { ReadSlide } from "../core/fromSlides";
 import type { Project, SongAudio, Style, Word } from "../core/types";
+import { desktop } from "./desktop";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -15,7 +16,9 @@ export class ApiError extends Error {
   }
 }
 
-export const NOT_RUNNING = "Программа не отвечает. Запустите её снова файлом «start»: правки сохранены в браузере и никуда не денутся.";
+export const NOT_RUNNING = desktop
+  ? "Программа не отвечает. Закройте её и откройте снова: правки сохранены и никуда не денутся."
+  : "Программа не отвечает. Запустите её снова файлом «start»: правки сохранены в браузере и никуда не денутся.";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response;
@@ -51,9 +54,27 @@ export interface ProjectCard {
 export interface Status {
   app: string;
   version: string;
-  asr: { ready: boolean; device: "cuda" | "cpu" | null; canSeparate: boolean } | null;
+  /** trouble: нет модели или не загружается движок. */
+  asr: { ready: boolean; device: "cuda" | "cpu" | null; canSeparate: boolean; trouble?: "model" | "runtime" | null } | null;
+  /** Идёт распознавание или загрузка песни. */
+  busy: boolean;
+  home: string;
   /** Страницу открыли не на самом компьютере: с телефона или через сервер. */
   remote: boolean;
+}
+export interface SetupWork {
+  what: "model" | "gpu" | "repair";
+  title: string;
+  done: number;
+  total: number;
+}
+export interface Setup {
+  model: { ready: boolean; left: number };
+  /** null: видеокарты NVIDIA нет или это версия в браузере. why: почему карта не подходит. */
+  gpu: { card: string; why: string; ready: boolean; used: boolean; left: number } | null;
+  work: SetupWork | null;
+  problem: string;
+  note: string;
 }
 export type Door = { open: false } | { open: true; url: string; qr: string };
 export interface Heard {
@@ -87,6 +108,9 @@ export type Imported = { kind: "project"; project: unknown } | { kind: "pptx"; t
 
 export const api = {
   status: () => call<Status>("/api/status"),
+  setup: () => call<Setup>("/api/setup"),
+  startSetup: (what: SetupWork["what"]) => call<Setup>("/api/setup", json("POST", { what })),
+  stopSetup: () => call<Setup>("/api/setup", { method: "DELETE" }),
   projects: () => call<ProjectCard[]>("/api/projects"),
   project: (id: string) => call<unknown>(`/api/projects/${id}`),
   create: (p: unknown) => call<unknown>("/api/projects", json("POST", p)),
@@ -153,8 +177,9 @@ function saveFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
-/** Скачивает ответ сервера файлом под тем именем, которое он назвал. Возвращает имя. */
-export async function download(path: string, body?: unknown): Promise<string> {
+/** Скачивает ответ сервера файлом под тем именем, которое он назвал. Возвращает имя.
+ *  Окно настольной версии сначала спрашивает, куда сохранить; null: человек передумал. */
+export async function download(path: string, body?: unknown): Promise<string | null> {
   let r: Response;
   try {
     r = await fetch(path, body === undefined ? undefined : json("POST", body));
@@ -163,7 +188,9 @@ export async function download(path: string, body?: unknown): Promise<string> {
   }
   if (!r.ok) throw new ApiError((await r.json().catch(() => ({}))).error ?? "Не удалось подготовить файл.", r.status);
   const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "файл");
-  saveFile(await r.blob(), name);
+  const file = await r.blob();
+  if (desktop) return desktop.save(name, file).catch((e) => { throw new ApiError(String(e), 400); });
+  saveFile(file, name);
   return name;
 }
 

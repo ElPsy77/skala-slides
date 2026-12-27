@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import threading
 import time
@@ -6,8 +7,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from skala.asr.engine import Cancelled, Engine, ModelMissing, NoVoice
+from skala.asr.engine import AsrError, Cancelled, Engine, ModelMissing, NoVoice
 from skala.jobs import JobRunner
+from skala.setup import Item
 
 
 class FakeModel:
@@ -80,8 +82,63 @@ def test_engine_that_cannot_load_is_not_called_ready(home, monkeypatch):
     assert Engine(home.models).status()["ready"] is True
     monkeypatch.setitem(sys.modules, "onnxruntime", None)
     e = Engine(home.models)
-    assert e.status() == {"ready": False, "device": None, "canSeparate": False}
+    assert e.status() == {"ready": False, "device": None, "canSeparate": False, "trouble": "runtime"}
     with pytest.raises(ModelMissing, match="install"):
+        e.transcribe("песня.mp3", "ru")
+
+
+def test_reason_is_named_when_recognition_is_not_ready(home, monkeypatch):
+    assert Engine(home.models).status()["trouble"] == "model"  # файлов нет: их можно скачать
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+    assert Engine(home.models).status()["trouble"] == "runtime"  # не хватает библиотек Windows
+    assert Engine(home.models, build=FakeModel, devices=["cpu"]).status()["trouble"] is None
+
+
+def test_graphics_engine_is_chosen_once_and_before_anything_is_loaded(home, monkeypatch):
+    order = []
+    monkeypatch.setattr("skala.asr.engine._runtime_loads", lambda: order.append("загрузка") or True)
+    e = Engine(home.models, prepare=lambda: order.append("выбор"))
+    threads = [threading.Thread(target=e.status) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert order == ["выбор", "загрузка"]
+
+
+def test_lack_of_memory_is_explained_before_the_model_is_loaded(engine, monkeypatch):
+    monkeypatch.setattr("skala.asr.engine._free_memory", lambda: 700_000_000)
+    with pytest.raises(AsrError, match="оперативной памяти"):
+        engine.transcribe("песня.mp3", "ru")
+    assert engine.made == []
+
+
+@pytest.mark.parametrize("error", [MemoryError(), RuntimeError("[ONNXRuntimeError] : 6 : RUNTIME_EXCEPTION : bad allocation"), RuntimeError("Failed to allocate memory for requested buffer")])
+def test_memory_that_ran_out_midway_is_explained(home, monkeypatch, error):
+    class Hungry(FakeModel):
+        def recognize(self, x, language=None):
+            raise error
+
+    monkeypatch.setattr("skala.asr.engine.decode", lambda *_: loud())
+    with pytest.raises(AsrError, match="оперативной памяти"):
+        Engine(home.models, build=Hungry, devices=["cpu"]).transcribe("песня.mp3", "ru")
+
+
+def test_damaged_model_is_recognised_as_damaged(home, monkeypatch):
+    """Размер прежний, а содержимое испорчено: движок ругается непонятно, а человеку нужно знать, что делать."""
+    item = Item("распознавание", "models/a.onnx", "", 4, hashlib.sha256(b"good").hexdigest())
+    (home.models / "a.onnx").write_bytes(b"evil")
+    monkeypatch.setattr("skala.setup.items", lambda gpu: [item])
+    monkeypatch.setattr("skala.asr.engine.decode", lambda *_: loud())
+
+    def broken(device):
+        raise RuntimeError("Protobuf parsing failed")
+
+    e = Engine(home.models, build=broken, devices=["cpu"])
+    with pytest.raises(AsrError, match="повреждён"):
+        e.transcribe("песня.mp3", "ru")
+    (home.models / "a.onnx").write_bytes(b"good")
+    with pytest.raises(RuntimeError, match="Protobuf"):  # модель цела: причина другая, её не прячем
         e.transcribe("песня.mp3", "ru")
 
 
@@ -171,8 +228,12 @@ def test_english_is_looked_for_to_the_end_once_it_is_heard(sing, part):
     assert hints.count("en") == hints.count("auto")
 
 
-def test_language_chosen_by_hand_is_not_questioned(sing):
-    assert set(sing("en", language="ru")[1]) == {"ru"}
+@pytest.mark.parametrize("language", ["ru", "kk", "en", "ru-kk", "ru-en"])
+def test_language_chosen_by_hand_is_not_questioned(sing, language):
+    """Человек ответил сам: каждый отрезок слушаем один раз и только с его ответом. Так быстрее, чем «определить сам»."""
+    by_hand, by_itself = sing("en", language=language)[1], sing("en")[1]
+    assert set(by_hand) == {language}
+    assert len(by_hand) < len(by_itself)
 
 
 def wait(runner, job, *states, timeout=5):

@@ -5,17 +5,20 @@ from __future__ import annotations
 import argparse
 import hashlib
 import shutil
+import ssl
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import certifi
 import httpx
 
 from .config import default_paths
 
 _MB = 1_000_000
+PAUSE = 3.0  # секунд между попытками, если связь оборвалась
 
 
 class SetupError(Exception):
@@ -67,7 +70,7 @@ def items(gpu: bool) -> list[Item]:
     return [*_COMMON, *_GPU] if gpu else list(_COMMON)
 
 
-def _ready(item: Item, home: Path) -> bool:
+def ready(item: Item, home: Path) -> bool:
     f = home / item.path
     return f.exists() and f.stat().st_size == item.size
 
@@ -78,23 +81,42 @@ def _free(path: Path) -> int:
     return shutil.disk_usage(path).free
 
 
-def check_space(wanted: list[Item], home: Path) -> None:
-    need = sum(i.size for i in wanted if not _ready(i, home))
+def check_space(wanted: list[Item], home: Path, more: int = 0) -> None:
+    need = sum(i.size for i in wanted if not ready(i, home)) + more
     if need and _free(home) < need + 500 * _MB:
         raise SetupError(f"На диске мало места. Нужно ещё {(need + 500 * _MB) // _MB} МБ в папке {home}.")
 
 
-def _digest(f: Path) -> str:
+def _digest(f: Path, step: Callable[[int], None] = lambda _: None) -> str:
     h = hashlib.sha256()
     with open(f, "rb") as s:
         while chunk := s.read(1 << 22):
             h.update(chunk)
+            step(s.tell())
     return h.hexdigest()
 
 
-def fetch_item(client: httpx.Client, item: Item, home: Path, say: Callable[[str], None], pause: float = 3) -> None:
+def damaged(item: Item, home: Path, step: Callable[[int], None] = lambda _: None) -> bool:
+    """Файл есть, но содержимое не то."""
+    f = home / item.path
+    return f.exists() and (f.stat().st_size != item.size or _digest(f, step) != item.sha256)
+
+
+def trust() -> ssl.SSLContext:
+    """Доверяем и хранилищу Windows: антивирусы часто проверяют защищённые соединения своим сертификатом."""
+    known = ssl.create_default_context()
+    known.load_verify_locations(certifi.where())
+    return known
+
+
+def connect() -> httpx.Client:
+    return httpx.Client(follow_redirects=True, timeout=httpx.Timeout(60, connect=20), verify=trust())
+
+
+def fetch_item(client: httpx.Client, item: Item, home: Path, step: Callable[[int], None], pause: float | None = None) -> None:
+    """Скачивает файл, продолжая с места обрыва. step узнаёт, сколько байт уже есть, и может остановить загрузку исключением."""
     dest = home / item.path
-    if _ready(item, home):
+    if ready(item, home):
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
@@ -105,21 +127,21 @@ def fetch_item(client: httpx.Client, item: Item, home: Path, say: Callable[[str]
         try:
             with client.stream("GET", item.url, headers={"Range": f"bytes={got}-"} if got else {}) as r:
                 if r.status_code not in (200, 206):
-                    raise SetupError(f"Сайт с моделью ответил ошибкой {r.status_code}. Запустите установку позже.")
+                    raise SetupError(f"Сайт ответил ошибкой {r.status_code}. Попробуйте позже.")
                 if r.status_code == 200:
                     got = 0
                 with open(part, "ab" if got else "wb") as f:
                     for chunk in r.iter_bytes():
                         f.write(chunk)
                         got += len(chunk)
-                        say(f"{item.title}: {got * 100 // item.size}% из {max(1, item.size // _MB)} МБ")
+                        step(got)
         except httpx.HTTPError:
             if attempt == 7:
-                raise SetupError("Связь с интернетом прервалась. Запустите установку ещё раз: она продолжит с этого же места.") from None
-            time.sleep(pause)
+                raise SetupError("Связь с интернетом прервалась. Попробуйте ещё раз: загрузка продолжится с этого же места.") from None
+            time.sleep(PAUSE if pause is None else pause)
     if part.stat().st_size != item.size or _digest(part) != item.sha256:
         part.unlink(missing_ok=True)
-        raise SetupError(f"Файл повреждён при загрузке: {item.title}. Запустите установку ещё раз.")
+        raise SetupError(f"Файл повреждён при загрузке: {item.title}. Попробуйте ещё раз.")
     part.replace(dest)
 
 
@@ -155,9 +177,9 @@ def main() -> None:
 
     try:
         check_space(wanted, paths.home)
-        with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(60, connect=20)) as client:
+        with connect() as client:
             for item in wanted:
-                fetch_item(client, item, paths.home, say)
+                fetch_item(client, item, paths.home, lambda got, i=item: say(f"{i.title}: {got * 100 // i.size}% из {max(1, i.size // _MB)} МБ"))
         print(f"\r  {'Модели на месте.':<70}")
         print("  Проверяю распознавание…")
         print(f"  Распознавание работает на {_try_out(paths.home)}.")

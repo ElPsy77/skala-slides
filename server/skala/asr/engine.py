@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sys
@@ -16,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+from .. import gpu
+from ..config import HOW_TO_REINSTALL, HOW_TO_REPAIR
 from ..media import decode
 from .merge import Word, better, fill_gaps, latin, loud_gaps, mend, tokens_to_words, weight
 from .vocals import MODEL_FILE as VOCALS_FILE
@@ -33,6 +36,7 @@ IDLE_SECONDS = 300
 _COMMON = ("config.json", "multilingual_v2_rnnt_e2e_vocab.txt")
 _PARTS = ("encoder", "e2e_decoder", "e2e_joint")
 _SEPARATE_LIMIT = 20 * 60
+_MEMORY = 1_500_000_000  # столько занимает распознавание на процессоре, измерено
 
 LANGUAGES = {"auto", "ru", "kk", "en", "ru-en", "ru-kk", "ky", "uz", "tt", "ba", "be", "de", "fr", "es"}
 
@@ -45,7 +49,22 @@ class AsrError(Exception):
 
 class ModelMissing(AsrError):
     def __init__(self):
-        super().__init__("Распознавание не установлено или установлено не полностью. Запустите файл «install» в папке программы.")
+        super().__init__(f"Распознавание не установлено или установлено не полностью. {HOW_TO_REPAIR}")
+
+
+class RuntimeMissing(ModelMissing):
+    def __init__(self):
+        AsrError.__init__(self, f"Движок распознавания не загружается: программе не хватает системных библиотек. {HOW_TO_REINSTALL}")
+
+
+class ModelDamaged(AsrError):
+    def __init__(self):
+        super().__init__(f"Файл модели распознавания повреждён. {HOW_TO_REPAIR}")
+
+
+class NotEnoughMemory(AsrError):
+    def __init__(self):
+        super().__init__("Компьютеру не хватает оперативной памяти: для распознавания нужно около полутора гигабайт. Закройте лишние программы и вкладки браузера и попробуйте ещё раз.")
 
 
 class NoVoice(AsrError):
@@ -72,11 +91,15 @@ class Engine:
         models: Path,
         build: Callable[[str], Any] | None = None,
         devices: list[str] | None = None,
+        prepare: Callable[[], Any] = lambda: None,
     ):
         self.models = models
         self._custom = build is not None
         self._build = build or self._load_model
         self._devices = devices
+        self._prepare = prepare  # выбор движка: видеокарта или процессор, до первой его загрузки
+        self._looking = threading.Lock()
+        self._loads = True
         self._model: Any = None
         self._device = ""
         self._lock = threading.RLock()
@@ -91,13 +114,15 @@ class Engine:
 
     @property
     def devices(self) -> list[str]:
-        if self._devices is None:
-            works = _runtime_loads()
-            found = ["cuda"] if works and self._has("cuda") and _cuda_works(self.models / MODEL_DIR) else []
-            if works and self._has("cpu"):
-                found.append("cpu")
-            self._devices = found
-        return self._devices
+        with self._looking:
+            if self._devices is None:
+                self._prepare()
+                self._loads = works = _runtime_loads()
+                found = ["cuda"] if works and self._has("cuda") and _cuda_works(self.models / MODEL_DIR) else []
+                if works and self._has("cpu"):
+                    found.append("cpu")
+                self._devices = found
+            return self._devices
 
     @devices.setter
     def devices(self, value: list[str] | None) -> None:
@@ -112,6 +137,7 @@ class Engine:
             "ready": bool(self.devices),
             "device": self.devices[0] if self.devices else None,
             "canSeparate": self.can_separate,
+            "trouble": None if self.devices else "model" if self._loads else "runtime",
         }
 
     # --- модель -------------------------------------------------------------
@@ -131,6 +157,8 @@ class Engine:
     def _ensure(self, device: str) -> Any:
         if self._model is None or self._device != device:
             self._model = None
+            if device == "cpu" and _free_memory() < _MEMORY:
+                raise NotEnoughMemory()
             started = time.time()
             self._model, self._device = self._build(device), device
             log.info("модель загружена: %s, %.1f c", device, time.time() - started)
@@ -166,7 +194,7 @@ class Engine:
         if language not in LANGUAGES:
             language = "auto"
         if not self.devices:
-            raise ModelMissing()
+            raise ModelMissing() if self._loads else RuntimeMissing()
         with self._lock:
             last: Exception | None = None
             for device in self.devices:
@@ -179,10 +207,21 @@ class Engine:
                     last = e
                     self.unload()
                     if device == self.devices[-1]:
-                        raise
+                        raise self._explained(e) from e
                 finally:
                     self._rest_later()
             raise last or ModelMissing()
+
+    def _explained(self, e: Exception) -> Exception:
+        """Движок ругается по-английски и невпопад: переводим две причины, которые человек может устранить сам."""
+        from ..setup import damaged, items
+
+        if isinstance(e, MemoryError) or any(x in str(e).lower() for x in ("bad allocation", "failed to allocate", "bad_alloc")):
+            return NotEnoughMemory()
+        home = self.models.parent
+        if any(damaged(i, home) for i in items(False)):
+            return ModelDamaged()
+        return e
 
     def _run(self, device, path, language, separate, report, cancelled) -> dict[str, Any]:
         started = time.time()
@@ -316,6 +355,18 @@ def _providers(device: str) -> list:
     return ["CPUExecutionProvider"]
 
 
+def _free_memory() -> int:
+    """Сколько памяти Windows ещё может выделить, вместе с файлом подкачки. Не знаем: не мешаем."""
+    if sys.platform != "win32":
+        return _MEMORY
+
+    class State(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong), *[(n, ctypes.c_ulonglong) for n in ("ram", "free_ram", "all", "free", "space", "free_space", "extra")]]
+
+    s = State(ctypes.sizeof(State))
+    return s.free if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else _MEMORY
+
+
 _dll_dirs_added = False
 
 
@@ -325,11 +376,12 @@ def _add_cuda_dlls() -> None:
     if _dll_dirs_added or sys.platform != "win32":
         return
     _dll_dirs_added = True
-    base = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
-    for d in [*base.glob("*/bin"), *base.glob("*/bin/*")]:
-        if d.is_dir():
-            os.add_dll_directory(str(d))
-            os.environ["PATH"] = f"{d}{os.pathsep}{os.environ['PATH']}"
+    for packages in dict.fromkeys(gpu.used or [Path(sys.prefix) / "Lib" / "site-packages"]):
+        base = packages / "nvidia"
+        for d in [*base.glob("*/bin"), *base.glob("*/bin/*")]:
+            if d.is_dir():
+                os.add_dll_directory(str(d))
+                os.environ["PATH"] = f"{d}{os.pathsep}{os.environ['PATH']}"
 
 
 def _runtime_loads() -> bool:

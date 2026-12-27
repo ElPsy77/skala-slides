@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parseLyrics } from "../core/lyrics";
 import { newProject, songFromDraft } from "../core/project";
+import { useToasts } from "../state/toasts";
 import { DeskHost } from "./Operator";
 
 vi.mock("../state/fonts", () => ({ measure: (t: string) => t.length * 40, cssFamily: (f: string) => f, useFonts: () => 0 }));
@@ -34,4 +35,14 @@ test("пульт листает слайды и сообщает, где ост�
   expect(box.textContent).toContain("3 из 5");
   key("Escape");
   expect(ended).toHaveBeenCalledWith(2);
+});
+
+test("проектор отключился посреди показа: пульт говорит об этом, а показ не теряет место", () => {
+  const ended = vi.fn();
+  act(() => root.render(<DeskHost project={p} start={0} onEnd={ended} />));
+  key("ArrowRight");
+  act(() => window.skalaHallLost!());
+  expect(useToasts.getState().list.at(-1)!.text).toContain("Проектор отключился");
+  expect(current()).toContain("Раз");
+  expect(ended).not.toHaveBeenCalled();
 });

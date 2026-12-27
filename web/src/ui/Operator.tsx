@@ -5,6 +5,7 @@ import { buildScene, FULL_HD } from "../core/scene";
 import { measure, useFonts } from "../state/fonts";
 import type { Project } from "../core/types";
 import { type Session, useGuest, useHost, useShowKeys } from "../state/session";
+import { toast } from "../state/toasts";
 import { Button } from "./bits";
 import { openHall } from "./launch";
 import { fontsOf } from "./Show";
@@ -87,6 +88,10 @@ export function Pult({ session, children }: { session: Session; children?: React
 /** Пульт в главном окне, а слайды в отдельном: так показ работает и там, где браузер не знает про второй экран. */
 export function DeskHost({ project, start, onEnd }: { project: Project; start: number; onEnd: (index: number) => void }) {
   const session = useHost(project, start, onEnd);
+  useEffect(() => {
+    window.skalaHallLost = () => toast("Проектор отключился, слайдов в зале не видно. Подключите его и нажмите «Окно для зала»: показ продолжится с этого же слайда.", { tone: "error", ms: 60_000 });
+    return () => void delete window.skalaHallLost;
+  }, []);
   return (
     <div className="cover">
       <Pult session={session}>

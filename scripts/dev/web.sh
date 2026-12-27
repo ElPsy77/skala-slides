@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Для разработчика: проверка и сборка интерфейса. node_modules живут вне папки программы, чтобы не попасть в OneDrive.
-#   bash scripts/dev/web.sh test [файлы] | check | lint | build | fresh | e2e [запись песни]
+#   bash scripts/dev/web.sh test [файлы] | check | lint | build | fresh | e2e [запись песни [язык]]
 set -e
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$HOME/SkalaSlides/build/web"
@@ -23,6 +23,6 @@ case "${1:-}" in
   lint) npm run --silent lint ;;
   build) npm run --silent build ;;
   fresh) npm run --silent fresh ;;
-  e2e) SKALA_ROOT="$(cygpath -m "$root" 2>/dev/null || echo "$root")" node e2e/scenario.mjs ${song:+"$song"} ;;
+  e2e) SKALA_ROOT="$(cygpath -m "$root" 2>/dev/null || echo "$root")" node e2e/scenario.mjs ${song:+"$song"} ${3:+"$3"} ;;
   *) echo "Что сделать: test, check, lint, build, fresh или e2e" >&2; exit 2 ;;
 esac

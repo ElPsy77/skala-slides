@@ -18,10 +18,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException
 
-from . import __version__
+from . import __version__, gpu
 from .archive import pack, read_json, unpack
 from .asr.engine import Engine
-from .config import MAX_AUDIO_BYTES, MAX_IMPORT_BYTES, RESOURCES, WEB_DIST, Paths
+from .config import IN_WINDOW, MAX_AUDIO_BYTES, MAX_IMPORT_BYTES, RESOURCES, WEB_DIST, Paths
 from .fonts import FontList
 from .jobs import JobRunner
 from .links import LinkError, direct_url
@@ -33,12 +33,14 @@ from .pictures import MIME as PICTURE_MIME
 from .pictures import PictureError, Pictures
 from .pptx_export import build_pptx
 from .pptx_import import ImportFailed, read_pptx
+from .setup import SetupError, connect
 from .storage import Conflict, NotFound, ProjectStore
+from .supplies import Supplies
 
 log = logging.getLogger("skala.http")
 
 _LOCAL = {"127.0.0.1", "localhost", "[::1]"}
-_COMPUTER_ONLY = ("/api/quit", "/api/phone")  # только с самого компьютера, не с телефона и не через сервер
+_COMPUTER_ONLY = ("/api/quit", "/api/phone", "/api/setup")  # только с самого компьютера, не с телефона и не через сервер
 _MAX_JSON = 40 * 1024 * 1024
 _CSP = (
     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
@@ -124,7 +126,7 @@ def create_app(
     phone_host: str = "0.0.0.0",
 ) -> FastAPI:
     paths.ensure()
-    engine = engine or Engine(paths.models)
+    engine = engine or Engine(paths.models, prepare=lambda: gpu.use(paths.home))
     store, audio, pictures = ProjectStore(paths), AudioLibrary(paths), Pictures(paths)
     fonts, jobs = FontList(resources, paths.home / "fonts.json"), JobRunner()
     state: dict[str, Any] = {"asr": None}
@@ -134,9 +136,16 @@ def create_app(
             state["asr"] = engine.status()
         except Exception:
             log.exception("проверка распознавания")
-            state["asr"] = {"ready": False, "device": None, "canSeparate": False}
+            state["asr"] = {"ready": False, "device": None, "canSeparate": False, "trouble": "runtime"}
+
+    def look_again() -> None:
+        state["asr"], engine.devices = None, None
+        look_at_engine()
 
     threading.Thread(target=look_at_engine, daemon=True, name="skala-asr-check").start()
+    supplies = Supplies(paths.home, look_again, lambda: connect(), lambda: engine.unload())
+    # Страница в окне настольной версии ещё и разговаривает с самим окном.
+    policy = f"{_CSP}; connect-src 'self' http://ipc.localhost" if IN_WINDOW else _CSP
     fonts.warm()
 
     app = FastAPI(title="Скала", docs_url=None, redoc_url=None, openapi_url=None)
@@ -148,7 +157,7 @@ def create_app(
     def say(status: int, text: str, **more: Any) -> JSONResponse:
         return JSONResponse({"error": text, **more}, status)
 
-    for kind in (MediaError, LinkError, PictureError, ImportFailed, PhoneError):
+    for kind in (MediaError, LinkError, PictureError, ImportFailed, PhoneError, SetupError):
         app.add_exception_handler(kind, lambda _r, e: say(400, str(e)))
     app.add_exception_handler(AudioMissing, lambda _r, e: say(404, str(e)))
     app.add_exception_handler(NotFound, lambda _r, _e: say(404, "Презентация не найдена. Возможно, её удалили в другом окне."))
@@ -168,6 +177,7 @@ def create_app(
             "app": "skala-slides",
             "version": __version__,
             "asr": state["asr"],
+            "busy": jobs.busy,
             "home": str(paths.home),
             "remote": bool(request.scope.get("skala.trusted")),
         }
@@ -176,6 +186,20 @@ def create_app(
     def leave():
         on_quit()
         return {}
+
+    # --- модель и ускорение -----------------------------------------------------
+    @app.get("/api/setup")
+    def setup_state():
+        return supplies.state()
+
+    @app.post("/api/setup", status_code=202)
+    def setup_start(data: Annotated[dict[str, Any], Body()]):
+        what = data.get("what")
+        return supplies.start(what if what in ("gpu", "repair") else "model")
+
+    @app.delete("/api/setup")
+    def setup_stop():
+        return supplies.cancel()
 
     @app.get("/api/phone")
     def phone_status():
@@ -373,6 +397,6 @@ def create_app(
         index = web_dist / "index.html"
         if not index.is_file():
             return Response("Интерфейс не собран: нет папки web/dist.", 503, media_type="text/plain; charset=utf-8")
-        return FileResponse(index, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache", "Content-Security-Policy": _CSP})
+        return FileResponse(index, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache", "Content-Security-Policy": policy})
 
     return app

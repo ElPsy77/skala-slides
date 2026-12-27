@@ -2,8 +2,10 @@ import { AppWindow, ArrowLeft, Check, ChevronDown, CloudOff, Download, History, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readProject } from "../core/project";
 import { api, errorText } from "../state/api";
+import { desktop } from "../state/desktop";
 import { deckOf, settled, useEditor } from "../state/editor";
 import { useIncoming } from "../state/incoming";
+import { useMarkDoing } from "../state/leaving";
 import { go } from "../state/router";
 import { toast, useToasts } from "../state/toasts";
 import { AddSong } from "./AddSong";
@@ -39,6 +41,7 @@ export function Editor({ id }: { id: string }) {
   const [dialog, setDialog] = useState<"export" | "versions" | null>(null);
   const [show, setShow] = useState<{ start: number; way: "second" | "here" | "window" } | null>(null);
   const incoming = useIncoming();
+  useMarkDoing("show", !!show);
 
   const here = useRef(true);
   const load = useCallback(() => {
@@ -131,7 +134,7 @@ export function Editor({ id }: { id: string }) {
           <IconButton label="Отменить (Ctrl+Z)" disabled={!canUndo} onClick={undo}><Undo2 size={18} /></IconButton>
           <IconButton label="Вернуть (Ctrl+Y)" disabled={!canRedo} onClick={redo}><Redo2 size={18} /></IconButton>
           <IconButton label="Прежние версии" onClick={() => setDialog("versions")}><History size={18} /></IconButton>
-          <Button className="get" aria-label="Скачать" onClick={() => setDialog("export")}><Download size={16} /><span>Скачать</span></Button>
+          <Button className="get" aria-label={desktop ? "Сохранить как файл" : "Скачать"} onClick={() => setDialog("export")}><Download size={16} /><span>{desktop ? "В файл" : "Скачать"}</span></Button>
           <div className="split-button">
             <Button kind="primary" title="F5" aria-label="Показать" disabled={!project.songs.length} onClick={() => void start("start")}><Play size={16} fill="currentColor" /><span>Показать</span></Button>
             <Menu
@@ -140,7 +143,7 @@ export function Editor({ id }: { id: string }) {
                 { label: "С начала", hint: "F5", icon: <Play size={16} />, disabled: !project.songs.length, run: () => void start("start") },
                 { label: "С этого слайда", hint: "Shift+F5", icon: <Play size={16} />, disabled: !project.songs.length, run: () => void start("current") },
                 ...(twoScreens() ? [{ label: "На этом экране, без пульта", icon: <MonitorPlay size={16} />, apart: true, disabled: !project.songs.length, run: () => void start("start", "here") }] : []),
-                { label: "В отдельном окне для проектора", icon: <AppWindow size={16} />, apart: !twoScreens(), disabled: !project.songs.length, run: () => void start("start", "window") },
+                ...(desktop && twoScreens() ? [] : [{ label: "В отдельном окне для проектора", icon: <AppWindow size={16} />, apart: !twoScreens(), disabled: !project.songs.length, run: () => void start("start", "window") }]),
               ]}
             >
               <ChevronDown size={16} />

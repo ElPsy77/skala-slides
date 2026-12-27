@@ -1,0 +1,7 @@
+{
+  "identifier": "splash",
+  "description": "Своя страница окна: пока программа открывается и если она не открылась.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["allow-splash", "allow-splash-action"]
+}

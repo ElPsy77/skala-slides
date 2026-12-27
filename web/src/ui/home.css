@@ -29,3 +29,29 @@
 .door img { width: 100%; border-radius: 8px; }
 .door div { display: grid; gap: 10px; }
 @media (max-width: 560px) { .door { grid-template-columns: minmax(0, 1fr); } .door img { max-width: 260px; } }
+
+/* --- первый запуск, настройки, обновления --- */
+.supply { display: flex; gap: 20px; max-width: 760px; margin-bottom: 28px; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--sand); }
+.supply .grow { display: grid; justify-items: start; gap: 10px; }
+.supply h2 { color: var(--milk); font-size: 18px; }
+.warn { color: var(--alarm); }
+.loading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%; }
+.loading .progress, .dialog .progress { flex: 1 0 100%; }
+.setting { display: grid; gap: 10px; }
+.setting + .setting { padding-top: 18px; border-top: 1px solid var(--line); }
+.setting h3 { font-size: 16px; }
+.dialog .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.path { overflow-wrap: anywhere; user-select: text; }
+.notes { display: grid; gap: 6px; }
+.notes .item { position: relative; padding-left: 16px; }
+.notes .item::before { content: ""; position: absolute; top: 0.62em; left: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--sand); }
+.releases li { align-items: flex-start; padding: 14px 0; }
+.releases li + li { border-top: 1px solid var(--line); }
+.releases .version { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; }
+.releases .mark { padding: 1px 8px; border-radius: 10px; background: var(--raised); color: var(--muted); font-size: 12px; line-height: 18px; }
+.releases .mark.now { background: var(--sand); color: var(--night); }
+.releases details { margin-top: 4px; font-size: 14px; }
+.releases summary { width: max-content; color: var(--sand); cursor: pointer; }
+.releases details .notes { padding: 8px 0 4px; }
+.releases .acts { display: grid; justify-items: end; gap: 6px; }
+@media (max-width: 760px) { .supply { flex-direction: column; padding: 20px; } }

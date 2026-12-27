@@ -56,6 +56,10 @@ svg { display: block; flex: none; }
 .grow { flex: 1; min-width: 0; }
 .scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #5a4030 transparent; }
 
+/* В своём окне программа ведёт себя как программа: надписи не выделяются, как текст на сайте. */
+.in-window body { user-select: none; cursor: default; }
+.in-window :is(input, textarea, .path) { user-select: text; }
+
 /* --- кнопки и поля --- */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-weight: 500; white-space: nowrap; text-decoration: none; color: inherit; transition: background-color 0.12s; }
 .button:hover:not(:disabled) { background: var(--hover); }
@@ -115,9 +119,12 @@ svg { display: block; flex: none; }
 .menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }
 
 .dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: inherit; box-shadow: 0 24px 80px rgb(0 0 0 / 0.6); }
+.dialog { overflow: hidden; }
+.dialog:focus { outline: none; }
 .dialog.wide { width: min(880px, calc(100vw - 32px)); }
 .dialog::backdrop { background: rgb(10 7 6 / 0.72); }
-.dialog > form { display: grid; grid-template-rows: auto 1fr auto; max-height: inherit; }
+/* Прокручивается только середина. 34px: отступы от краёв и рамка, иначе появляется вторая полоса прокрутки. */
+.dialog > form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100dvh - 34px); }
 .dialog header { display: flex; align-items: center; gap: 12px; padding: 20px 20px 0 24px; }
 .dialog .body { display: grid; gap: 16px; padding: 16px 24px 24px; }
 .dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 24px 24px; }

@@ -87,11 +87,12 @@ export function Dialog({ title, onClose, children, footer, wide }: { title: stri
   useEffect(() => {
     const d = ref.current!;
     d.showModal();
+    d.focus(); // иначе рамка фокуса встаёт на крестик, будто он тут главный
     return () => d.close();
   }, []);
   return (
     <dialog
-      ref={ref} className={`dialog ${wide ? "wide" : ""}`} aria-labelledby={id}
+      ref={ref} className={`dialog ${wide ? "wide" : ""}`} aria-labelledby={id} tabIndex={-1}
       onCancel={(e) => {
         e.preventDefault();
         onClose?.();

@@ -1,149 +1,81 @@
 ---
 name: windows-packaging-release
-description: "Use when Skala Slides собирают в установщик или готовят выпуск для Windows: PyInstaller, onedir, .spec, NSIS, MSI, setup.exe, упаковка ONNX Runtime, PyAV и DLL, VC++ Runtime, WebView2, SmartScreen, подпись кода, GitHub Actions, GitHub Releases, номер версии, каналы stable и beta, установка и удаление программы. Также при ошибках: PackageNotFoundError onnx-asr, DLL load failed, «Интерфейс не собран», Error opening file for writing."
+description: Use when Skala Slides собирают в программу или установщик для Windows или готовят выпуск: desktop/build.py, PyInstaller, skala-server.spec, NSIS, setup.nsi, Skala-Setup-x64.exe, упаковка ONNX Runtime, PyAV и DLL, библиотеки NVIDIA, лицензии внутри программы, SmartScreen, подпись кода, .github/workflows/desktop.yml, GitHub Releases, номер версии, каналы Stable и Beta. Также при ошибках: PackageNotFoundError onnx-asr, DLL load failed, «Интерфейс не собран», check_server.py ответил ПЛОХО, видеокарта не используется.
 ---
 
-# Установщик и выпуск для Windows
+# Сборка и выпуск Skala Slides для Windows
 
-Проверено 26.12.2026 настоящей сборкой: PyInstaller 6.22.3, hooks-contrib 2026.11, Python 3.12, `onnxruntime 1.32.0`, `av 19.1.0`. Правила установщика сверены с шаблоном `tauri-bundler 2.11.1`, самим установщиком не проверялись.
+Проверено 27.12.2026 настоящей сборкой: PyInstaller 6.22.3, Python 3.12, `onnxruntime 1.32.0`, `av 19.1.0`, NSIS 3.11. Команды по порядку, ключ подписи и выпуск: [docs/desktop.md](../../../docs/desktop.md).
 
-Сейчас люди ставят программу через `install.bat`. Этот путь остаётся: установщик его дополняет, а не заменяет. Новый способ установки, подпись и публикацию выпуска решает владелец.
+`install.bat` остаётся: установщик его дополняет, а не заменяет. Выпуск для всех и ключ подписи решает владелец.
 
-## Что едет в установщике
+## Что внутри
 
-| Часть | В установщик? | Почему |
+| Часть | В установщике? | Почему |
 | --- | --- | --- |
-| Сервер, Python, движок для процессора, `web/dist` | да | 212 МБ, в сжатом виде 88 МБ |
-| Модели распознавания | нет | 0,9 ГБ, для видеокарты ещё 1,6 ГБ. Их качает `skala.setup` с проверкой SHA-256 и докачкой. Сейчас это умеет только консоль, для окна нужен экран загрузки |
-| Библиотеки NVIDIA | нет | раздавать их со своей сборкой нельзя (`THIRD_PARTY_NOTICES.md`), и это ещё 1,6 ГБ |
-| Модель отделения голоса | нет | условия её лицензии не названы |
+| окно, запускатель, сервер с Python, движок для процессора, `web/dist` | да | 205 МБ, архив обновления около 85 МБ |
+| модель | нет | 0,9 ГБ; её качает `supplies.py` из окна, с докачкой и SHA-256 |
+| библиотеки NVIDIA | нет | раздавать нельзя; `gpu.py` берёт их из прежнего `venv` или с PyPI по просьбе человека |
+| x264, x265 | нет | GPL; вместо них пустышка `desktop/silent` |
 
-Пределы: NSIS и файл в GitHub Releases не больше 2 ГБ каждый.
+Лицензии собирает `desktop/licenses.py` из самих пакетов. Новая чужая часть: строка в `THIRD_PARTY_NOTICES.md`.
 
-**Лицензии меняются вместе со способом доставки.** Пока библиотеки ставит pip на компьютере человека, раздаёт их PyPI. С установщиком раздаёт их владелец. В пакете `av` лежат FFmpeg, x264 и x265 под LGPL и GPL: нужны тексты лицензий и исходники, либо своя сборка FFmpeg без x264 и x265 (программа звук только читает). Скажите об этом владельцу до первой публикации. `LICENSE` и `THIRD_PARTY_NOTICES.md` кладите внутрь всегда.
+## Ловушки сборки сервера
 
-## Сборка сервера
-
-PyInstaller, **папкой** (onedir). Одиночный файл каждый раз распаковывается во временную папку и работает двумя процессами: остановить нужно оба.
-
-Проверенный `packaging/skala-server.spec`, рядом `skala_server.py` из двух строк: `from skala.launcher import main` и `main()`.
-
-```python
-import shutil
-from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
-
-root = Path(SPECPATH).parent
-server = root / "server"
-a = Analysis(
-    ["skala_server.py"],
-    pathex=[str(server)],
-    datas=[
-        (str(server / "skala" / "resources"), "skala/resources"),
-        *collect_data_files("onnx_asr"),  # без них нет разбора звука
-        *copy_metadata("onnx-asr"),  # без них распознавание падает, хотя статус говорит «готово»
-    ],
-    excludes=["tkinter"],
-)
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="skala-server", console=False)
-COLLECT(exe, a.binaries, a.datas, name="skala-server")
-# config.py ищет интерфейс на две папки выше себя, то есть рядом с exe, а не внутри _internal
-shutil.copytree(root / "web" / "dist", Path(DISTPATH) / "skala-server" / "web" / "dist")
-```
-
-Собирайте с чистым PATH, а результат держите вне OneDrive:
-
-```powershell
-$env:PATH = "$venv\Scripts;$env:SystemRoot\System32;$env:SystemRoot"
-python -m PyInstaller --noconfirm --distpath "$env:USERPROFILE\SkalaSlides\build\dist" --workpath "$env:USERPROFILE\SkalaSlides\build\pyi" packaging\skala-server.spec
-```
-
-Сразу после сборки, с любой короткой записью песни:
-
-```powershell
-python .claude\skills\windows-packaging-release\check_frozen.py "$env:USERPROFILE\SkalaSlides\build\dist\skala-server" песня.mp3
-```
-
-| Ловушка | Что происходит |
-| --- | --- |
-| `/api/status` отвечает `ready: true` | это проверка файлов, а не распознавания. Верьте только распознанной записи |
-| `msvcp140.dll` из чужой программы | PyInstaller берёт первую из PATH. С установленной Java в сборку попала 14.40, а нужна 14.44 или новее. На серверах GitHub Java тоже стоит |
-| `_add_cuda_dlls()` в `asr/engine.py` | ищет `Lib\site-packages\nvidia`. В сборке этой папки нет, видеокарта молча не используется |
-| `onnxruntime` и `onnxruntime-gpu` | это один и тот же модуль, вместе их не ставят |
-
-## VC++ Runtime
-
-Без него движок не загружается, а на новых компьютерах его бывает нет. PyInstaller с чистым PATH кладёт свежие `msvcp140*.dll` и `vcruntime140*.dll` рядом с сервером. Этого достаточно, и права администратора не нужны. Обратная сторона: такие копии не обновляет Windows, поэтому их версию проверяют при каждом выпуске. Запасной путь: `vc_redist.x64.exe`, но он просит администратора.
+| Ловушка | Что происходит | Как сделано |
+| --- | --- | --- |
+| `/api/status` отвечает `ready: true` | это проверка файлов, а не распознавания | верьте только `check_server.py` с записью |
+| нет `collect_data_files` и `copy_metadata` для `onnx-asr` | `PackageNotFoundError` при первой песне | в `skala-server.spec` |
+| `msvcp140.dll` из чужой программы | PyInstaller берёт первую из PATH, с Java это 14.40, а нужна 14.44. Рядом с самим Python лежит `vcruntime140.dll` 14.42 | `build.py` чистит PATH и ставит папку Python последней, `check_server.py` смотрит версию |
+| `web/dist` | `config.py` ищет его рядом с exe, а не в `_internal` | копирует spec |
+| обновили пакет av | FFmpeg может попросить у x264 или x265 новую функцию, и av не загрузится | `check_server.py` назовёт её, добавьте в `desktop/silent` |
+| `/S` из Git Bash | он превращает `/S` в `S:/`: вместо тихого удаления открывается окно с галочками, и без `SKALA_HOME` оно работает с настоящими презентациями | установку и удаление пробовать из PowerShell или Python и всегда с `SKALA_HOME` на пробную папку |
+| `onnxruntime` и `onnxruntime-gpu` | один и тот же модуль | `gpu.use` подменяет встроенный до первого `import`, поэтому вызывается один раз, из `Engine.devices` |
+| подняли версию `onnxruntime-gpu` или библиотек NVIDIA | у людей ускорение придётся докачать, до этого песни слушает процессор | размеры и суммы в `gpu.py`, версии сверяет тест |
+| сменили версию Python | движок для видеокарты подходит только к своей | добавьте файл в `_ENGINES` в `gpu.py` |
+| cargo не из папки `desktop` | берёт не ту версию Rust | `rust-toolchain.toml` читается по текущей папке |
 
 ## Установщик
 
-NSIS, а не MSI: ставится без прав администратора, и с ним работает обновление. Настройки `bundle.windows`:
+Сценарий свой, `desktop/installer/setup.nsi`: установщик Tauri пишет файлы поверх, а нам нужны папки версий.
 
-| Настройка | Значение |
-| --- | --- |
-| `targets` | `["nsis"]` |
-| `nsis.installMode` | `currentUser`, программа ложится в `%LOCALAPPDATA%\<productName>` |
-| `nsis.languages` | `["Russian"]` |
-| `webviewInstallMode` | `embedBootstrapper`. В Windows 11 WebView2 уже есть, без интернета ставит только `offlineInstaller`, это плюс 127 МБ |
-| `allowDowngrades` | `true`: без этого не сработает откат |
-| `nsis.installerHooks` | файл с двумя крючками ниже |
+- Ставит в `%LOCALAPPDATA%\Programs\Skala`, без администратора. Папка версии появляется переименованием, целой.
+- Перед копированием зовёт `Skala.exe --close`: программа сохраняет правки и закрывается сама.
+- `Skala.exe --installed <номер>` записывает рабочую версию и создаёт ярлык с именем программы для панели задач: NSIS так не умеет.
+- Удаление убирает только папки версий и свои файлы. Модель, настройки и копии удаляются только по галочкам, презентации никогда.
+- Копии уходят в корзину через `Skala.exe --recycle <папки>`. NSIS сам этого не умеет, а `SHFileOperation` при полной корзине молча стёрла бы их навсегда.
+- Тихо: `/S`, папка `/D=путь` последним параметром и без кавычек.
 
-Установщик закрывает только главный exe. **О сервере он не знает**, а файлы работающего сервера заняты. Поэтому в `NSIS_HOOK_PREINSTALL` и `NSIS_HOOK_PREUNINSTALL`:
+## Номер и каналы
 
-1. остановить именно наш `skala-server.exe` из папки установки, а не все процессы с таким именем;
-2. удалить старую папку сервера: установщик переписывает файлы поверх, и лишние от прошлой версии остаются.
-
-**Данные людей.** Установщик удаляет свои файлы и, если человек поставил галочку, `%APPDATA%\<identifier>` и `%LOCALAPPDATA%\<identifier>`. Папку `%USERPROFILE%\SkalaSlides` не трогает ни установка, ни обновление, ни удаление. Напишите человеку, где она лежит.
-
-## Те, у кого программа уже стоит
-
-- Старая копия и установленная работают с одной папкой данных. Вторая обязана найти уже запущенный сервер, а не поднимать свой.
-- `update.bat` у них продолжает брать `main`. Имена из раздела «Обратная совместимость» в `AGENTS.md` остаются.
-- Старое окружение `SkalaSlides\venv` (до 2 ГБ) без вопроса не удалять.
-
-## Версии и каналы
-
-- Главный номер в `server/skala/__init__.py`. `web/package.json`, `tauri.conf.json` и `Cargo.toml` обязаны совпадать: добавьте тест.
-- Метка `vX.Y.Z` для всех, `vX.Y.Z-beta.N` для пробных. Пробный выпуск помечайте pre-release: адрес `/releases/latest` такие пропускает.
-- Описание выпуска берётся из `CHANGELOG.md`, простыми словами.
+Номер один на `__init__.py`, `package.json`, `package-lock.json`, `Cargo.toml`: сверяет `test_version.py`. Пробный номер `1.2.1-beta.57` назначает `release.py`: он старше последней обычной и моложе следующей. Описание берётся из `CHANGELOG.md`, его увидят люди в окне обновления.
 
 ## GitHub Actions
 
-Отдельный файл, запуск по метке и вручную, не на каждую отправку. Порядок:
+`desktop.yml` запускается после успешной «Проверки» в `main`, вручную и из ветки `desktop`. Публикует только задание `release`: у него ключ, права на запись и окружение `release`. Список версий обновляется последним. Чужие actions закреплены полным SHA.
 
-1. тесты, линтеры, `npm run fresh`;
-2. сборка сервера с чистым PATH, `check_frozen.py` на записи гимна (как её взять, видно в `install.yml`);
-3. установщик;
-4. тихая установка `/S`, запуск, `/api/status`, удаление; презентации на месте;
-5. `SHA256SUMS` и подтверждение происхождения [`actions/attest`](https://github.com/actions/attest);
-6. **черновик** выпуска. Публикует владелец.
+Задание «Обновление и возврат» собирает версии с пробным ключом и проходит `desktop/trial`. Без него выпуск не начнётся.
 
-Права: `contents: write`, `id-token: write`, `attestations: write` только у последнего задания. Чужие actions закрепляйте полным SHA коммита. Ключи доступны только заданию выпуска, через environment с подтверждением владельца.
-
-«На GitHub работает» не значит «работает у людей»: там уже есть Python, Java, Visual Studio и VC++.
+«На GitHub работает» не значит «работает у людей»: там уже есть Python, Visual Studio и VC++, а программа идёт от имени администратора.
 
 ## Подпись Windows
 
-Без подписи SmartScreen пугает, а Smart App Control в Windows 11 не даст запустить совсем. Подпись обновлений Tauri этого не заменяет.
+Её нет, и SmartScreen предупреждает, а «Интеллектуальное управление приложениями» не пускает совсем. Подпись обновлений этого не заменяет.
 
-- [SignPath Foundation](https://signpath.org/apply): бесплатно для открытых проектов, нужна заявка владельца.
-- [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) и обычные сертификаты платные. По условию 1 в `AGENTS.md` без владельца не предлагать как решение.
-- Дорогой EV-сертификат мгновенного доверия больше [не даёт](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
+- [SignPath Foundation](https://signpath.org/apply): бесплатно для открытых проектов, заявку подаёт владелец.
+- [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) и сертификаты платные: по условию 1 в `AGENTS.md` как решение не предлагать.
 
 ## Перед словом «готово»
 
-- [ ] `check_frozen.py` ответил «Всё в порядке» на том самом файле, который уходит людям.
-- [ ] [Windows Sandbox](https://learn.microsoft.com/windows/security/application-security/application-isolation/windows-sandbox/) или чистая виртуальная машина: нет Python и VC++, имя пользователя русское.
-- [ ] Установка → загрузка модели → распознавание → PPTX → показ → обновление → удаление. Презентации на месте.
-- [ ] То же без интернета после первой загрузки модели.
-- [ ] Старая копия через `start.bat` рядом с новой.
-- [ ] Обновление старой копии через `update.bat` не сломалось.
+- [ ] `check_server.py` с записью: «Всё в порядке».
+- [ ] `check_setup.py` на том самом файле, который уходит людям.
+- [ ] Чистая Windows 11 без Python и VC++, имя пользователя русское: установка → модель → песня → PPTX → показ → обновление → удаление.
+- [ ] Рядом со старой копией: презентации общие, модель не скачивается второй раз.
+- [ ] `update.bat` прежней версии проходит.
 
 ## Официальные источники
 
-- PyInstaller: [spec-файлы](https://pyinstaller.org/en/stable/spec-files.html), [как это работает](https://pyinstaller.org/en/stable/operating-mode.html)
-- Tauri: [установщик](https://v2.tauri.app/distribute/windows-installer/), [подпись](https://v2.tauri.app/distribute/sign/windows/), [сборка на GitHub](https://v2.tauri.app/distribute/pipelines/github/)
-- Microsoft: [VC++ Runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist), [способы его доставки](https://learn.microsoft.com/cpp/windows/choosing-a-deployment-method)
+- PyInstaller: [spec-файлы](https://pyinstaller.org/en/stable/spec-files.html)
+- [NSIS](https://nsis.sourceforge.io/Docs/), [параметры командной строки](https://nsis.sourceforge.io/Docs/Chapter3.html)
+- Microsoft: [VC++ Runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
 - GitHub: [безопасность Actions](https://docs.github.com/actions/reference/security/secure-use), [выпуски](https://docs.github.com/repositories/releasing-projects-on-github/about-releases)
-
-Обновление и откат: `secure-auto-updater`. Окно и запуск сервера: `tauri-2-development`.

@@ -92,6 +92,30 @@ def test_busy_port_is_not_a_problem(tmp_path, port):
             p.kill()
 
 
+def test_program_with_another_folder_is_not_taken_for_this_one(tmp_path, port):
+    """Две папки данных: две программы. Иначе вторая молча закрылась бы, приняв чужие презентации за свои."""
+    first, second = launch(tmp_path / "одна", port), None
+    try:
+        wait_until_up(port)
+        second = launch(tmp_path / "другая", port)
+        assert Path(wait_until_up(port + 1)["home"]) == tmp_path / "другая"
+    finally:
+        first.kill()
+        if second:
+            second.kill()
+
+
+def test_window_gets_the_reason_without_advice_for_the_browser_version(tmp_path, port):
+    """В настольной версии нет файла install: совет запустить его сбил бы человека с толку."""
+    broken = tmp_path / "bad"
+    broken.mkdir()
+    (broken / "uvicorn.py").write_text("raise ImportError('библиотека не установлена')", encoding="utf-8")
+    p = launch(tmp_path / "home", port, PYTHONPATH=str(broken), SKALA_SHELL="1")
+    _, err = p.communicate(timeout=20)
+    assert p.returncode == 1 and "install" not in err.decode("utf-8")
+    assert "библиотека не установлена" in err.decode("utf-8")
+
+
 def test_failure_at_start_is_written_down_and_explained(tmp_path, port):
     broken = tmp_path / "bad"
     broken.mkdir()
@@ -100,6 +124,72 @@ def test_failure_at_start_is_written_down_and_explained(tmp_path, port):
     _, err = p.communicate(timeout=20)
     assert p.returncode == 1 and "install" in err.decode("utf-8")
     assert "библиотека не установлена" in (tmp_path / "home" / "logs" / "запуск.log").read_text(encoding="utf-8")
+
+
+def lost(folder):
+    """Папку перенесли на другой диск, оставив на её месте ссылку, а диск отключили."""
+    disk = folder.parent / "отключённый диск"
+    disk.mkdir(parents=True)
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(disk), str(folder))
+    else:
+        folder.symlink_to(disk)
+    disk.rmdir()
+    return folder
+
+
+@pytest.mark.parametrize("name", [".", "models", "logs"])
+def test_folder_that_does_not_open_is_named(tmp_path, port, name):
+    """Программа падала второй раз, пока записывала причину. Человек видел английское окно Windows,
+    а окно «Скалы» две минуты ждало ответа и причину не называло."""
+    folder = lost(tmp_path / "SkalaSlides" / name)
+    p = launch(tmp_path / "SkalaSlides", port)
+    _, err = p.communicate(timeout=20)
+    said = err.decode("utf-8")
+    assert p.returncode == 1 and "Traceback" not in said
+    assert said.splitlines()[:2] == ["Не открывается папка", str(folder)]  # по этим словам причину узнаёт окно: trouble.rs
+    assert said.count(str(folder)) == 1 and "попробуйте снова" in said
+
+
+def test_folder_without_access_is_named(tmp_path, port):
+    folder = tmp_path / "projects"
+    folder.mkdir()
+    if sys.platform == "win32":
+        subprocess.run(["icacls", str(folder), "/deny", "*S-1-1-0:(RD)"], check=True, capture_output=True)
+    else:
+        folder.chmod(0)
+    try:
+        os.scandir(folder).close()
+        pytest.skip("этому пользователю открыто всё")
+    except PermissionError:
+        pass
+    p = launch(tmp_path, port)
+    try:
+        _, err = p.communicate(timeout=20)
+    finally:
+        p.kill()
+        if sys.platform == "win32":
+            subprocess.run(["icacls", str(folder), "/remove:d", "*S-1-1-0"], check=True, capture_output=True)
+        else:
+            folder.chmod(0o700)
+    said = err.decode("utf-8")
+    assert p.returncode == 1 and said.splitlines()[:2] == ["Не открывается папка", str(folder)]
+    assert "доступ" in said
+
+
+def test_reason_is_told_even_when_the_log_cannot_be_written(tmp_path, port):
+    """Неудача с журналом не должна заслонить саму причину."""
+    for name in ("skala.log", "запуск.log"):
+        (tmp_path / "home" / "logs" / name).mkdir(parents=True)
+    spare = tmp_path / "temp"
+    spare.mkdir()
+    p = launch(tmp_path / "home", port, SKALA_SHELL="1", TMP=str(spare), TMPDIR=str(spare))
+    _, err = p.communicate(timeout=20)
+    said = err.decode("utf-8")
+    assert p.returncode == 1 and "Traceback" not in said and "skala.log" in said
+    assert "skala.log" in (spare / "запуск.log").read_text(encoding="utf-8")
 
 
 def test_no_password_no_network(tmp_path, port):

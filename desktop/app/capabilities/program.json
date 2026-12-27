@@ -1,0 +1,11 @@
+{
+  "identifier": "program",
+  "description": "Страницы своего сервера. Чужой адрес в окне открыться не может, см. window.rs.",
+  "windows": ["main"],
+  "local": false,
+  "remote": { "urls": ["http://127.0.0.1:*"] },
+  "permissions": [
+    "allow-about", "allow-closing", "allow-close-hall", "allow-news-seen", "allow-open-folder", "allow-open-hall", "allow-quit", "allow-ready", "allow-restart-server",
+    "allow-save-file", "allow-settings", "allow-show-saved", "allow-updates", "allow-updates-apply", "allow-updates-check", "allow-updates-get", "allow-updates-remove", "allow-updates-stop", "allow-zoom"
+  ]
+}

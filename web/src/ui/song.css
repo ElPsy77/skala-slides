@@ -12,7 +12,22 @@
 .zone:hover:not(:disabled), .zone.over { border-color: var(--sand); background: var(--raised); }
 .zone:disabled { opacity: 0.5; }
 .by-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.options { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px 24px; }
+/* Вопрос о языке: сверху одиночные языки, ниже смешанные, последним «не знаю». */
+.languages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.languages label { grid-column: span 2; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font-weight: 500; cursor: pointer; transition: background-color 0.12s, border-color 0.12s; }
+.languages :is(.ru-kk, .ru-en) { grid-column: span 3; }
+.languages .auto { grid-column: 1 / -1; }
+.languages label:hover { background: var(--hover); }
+.languages label:has(:checked) { border-color: var(--sand); background: var(--selected); }
+.languages label:has(:focus-visible) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--sand); }
+.languages input { flex: none; width: 16px; height: 16px; margin: 0; outline: none; }
+.languages small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.asked { overflow-wrap: anywhere; }
+.dialog footer .aside { margin-right: auto; }
+@media (max-width: 560px) {
+  .languages label, .languages :is(.ru-kk, .ru-en) { grid-column: 1 / -1; }
+  .dialog footer .aside { order: 1; margin: 0; }
+}
 .paste { width: 100%; min-height: 330px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-size: 16px; line-height: 1.6; resize: vertical; }
 .choose section > .button { justify-self: start; }
 .work { display: grid; align-content: center; justify-items: start; gap: 12px; width: min(460px, 100% - 48px); margin: 0 auto; color: var(--sand); }
@@ -74,7 +89,7 @@
   .checks .doubts { max-height: 176px; overflow: auto; }
 }
 @media (max-width: 760px) {
-  .by-link, .options { grid-template-columns: minmax(0, 1fr); }
+  .by-link { grid-template-columns: minmax(0, 1fr); }
   .player { flex-wrap: wrap; padding: 8px 12px; }
   .player .wave { order: 5; flex: 1 0 100%; }
   .player .time { flex: 1; text-align: left; }

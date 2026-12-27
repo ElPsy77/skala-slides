@@ -1,7 +1,7 @@
 /** Главный сценарий в настоящем браузере: текст → слайды → правка → сохранение → PowerPoint → показ.
  *
  *    node e2e/scenario.mjs                 быстрый прогон, около 15 секунд
- *    node e2e/scenario.mjs песня.mp3       ещё и распознаёт запись (нужна установленная модель)
+ *    node e2e/scenario.mjs песня.mp3 [ru]  ещё и распознаёт запись (нужна установленная модель); язык: ru, kk, en, ru-kk, ru-en, auto
  *
  *  Сам поднимает отдельную копию программы: свой порт и временная папка данных. Настоящие презентации не трогает.
  *  Нужен установленный Chrome. Другой браузер: SKALA_BROWSER=msedge. Свой Python: SKALA_PYTHON=путь. */
@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
 const song = process.argv[2] && resolve(process.argv[2]);
+const language = process.argv[3] ?? "auto";
 const root = process.env.SKALA_ROOT ?? resolve(import.meta.dirname, "../..");
 const port = process.env.SKALA_PORT ?? "8799";
 const site = `http://127.0.0.1:${port}`;
@@ -118,6 +119,16 @@ async function scenario(browser) {
     assert.deepEqual(await texts(), before);
     step("PowerPoint скачан и открыт обратно без потерь");
 
+    await page.goto(site, { waitUntil: "networkidle" });
+    const mouse = await context.newCDPSession(page);
+    const middle = async (css) => { const b = await page.locator(css).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    // Отпускают в движении: под курсором уже не тот элемент, над которым файл был мгновение назад.
+    const [from, to] = [await middle(".home h1"), await middle(".home > header")];
+    for (const [type, at] of [["dragEnter", from], ["dragOver", from], ["drop", to]]) await mouse.send("Input.dispatchDragEvent", { type, ...at, data: { items: [], files: [pptx], dragOperationsMask: 1 } });
+    await areas.first().waitFor();
+    assert.deepEqual(await texts(), before);
+    step("файл, брошенный на главную страницу в движении, открылся");
+
     await page.getByLabel("Как начать показ").click();
     const [hall] = await Promise.all([context.waitForEvent("page"), page.getByRole("menuitem", { name: /В отдельном окне/ }).click()]);
     await hall.locator(".output svg").first().waitFor();
@@ -133,6 +144,14 @@ async function scenario(browser) {
     if (song) {
       await page.goto(site, { waitUntil: "networkidle" });
       await page.locator('input[type="file"]').first().setInputFiles(song);
+      const question = page.getByRole("dialog", { name: "На каком языке эта песня?" });
+      const go = question.getByRole("button", { name: "Распознать", exact: true });
+      await question.waitFor();
+      assert.ok(await go.isDisabled(), "распознавание можно начать, не ответив о языке");
+      await question.locator(`input[value="${language}"]`).check({ force: true });
+      const [asked] = await Promise.all([page.waitForRequest("**/api/transcribe"), go.click()]);
+      assert.equal(asked.postDataJSON().language, language);
+      step(`программа спросила о языке и послушалась: ${language}`);
       await page.locator(".review").waitFor({ timeout: 240_000 });
       const heard = await page.locator(".sheet textarea").evaluateAll((all) => all.map((t) => t.value).join("\n"));
       assert.ok(heard.split(/\s+/).length > 10, "в записи почти не нашлось слов");
