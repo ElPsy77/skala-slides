@@ -1,5 +1,5 @@
 /* Новая песня: выбор источника, ожидание, проверка текста. */
-.song-screen { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: 56px minmax(0, 1fr); background: var(--night); }
+.song-screen { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-rows: 56px minmax(0, 1fr) auto; background: var(--night); }
 .song-screen .top { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .choose { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: start; gap: 28px 48px; width: 100%; max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; }
 .choose section { display: grid; align-content: start; gap: 14px; }
@@ -34,7 +34,73 @@
 .work h2 { color: var(--milk); }
 .work .progress { width: 100%; margin: 8px 0; }
 
-.review { display: grid; grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr); grid-row: 1 / -1; min-height: 0; }
+/* Набор песен: название, под ним запись и текст, справа что осталось сделать. */
+.choose.with-set { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; max-width: 1080px; }
+.set { display: grid; gap: 8px; }
+.set-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 210px 156px; align-items: start; gap: 4px 12px; padding: 10px 10px 12px 14px; border-radius: 10px; background: var(--panel); }
+.set-row > .no { padding-top: 9px; }
+.set-row .about { display: grid; gap: 2px; }
+.set-row .deck-title { width: 100%; font-size: 17px; }
+.set-row .deck-title::placeholder { color: var(--milk); opacity: 0.75; }
+.sources { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; padding-left: 8px; color: var(--muted); font-size: 13px; }
+.source { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; min-width: 0; overflow-wrap: anywhere; }
+.sources .button { min-height: 28px; margin-left: -8px; padding: 0 8px; color: var(--sand); font-size: 13px; }
+.set-row .state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; font-size: 13px; }
+.set-row .state.note { color: var(--sand); }
+.set-row .state.done { color: var(--milk); }
+.set-row .state.bad, .trouble { color: var(--alarm); }
+.set-row .state .progress { flex: 1 0 100%; }
+.set-row .acts { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.trouble { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0 0 8px; font-size: 14px; }
+.trouble span { flex: 0 1 auto; }
+.trouble .button { color: var(--milk); }
+.trouble:not([role="alert"]) { color: var(--sand); }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--panel); }
+.set-foot .grow { min-width: 200px; }
+.choose .row, .stranger .row, .order .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.free { display: flex; flex-wrap: wrap; gap: 8px; }
+.free p { flex: 1 0 100%; }
+.dialog .paste { min-height: 220px; }
+.asked-list { display: grid; gap: 6px; }
+.asked-list li { display: flex; align-items: center; gap: 12px; }
+.asked-list .grow { overflow-wrap: anywhere; }
+.asked-list .select { width: 210px; }
+.have-text summary { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; color: var(--sand); font-weight: 500; cursor: pointer; list-style: none; }
+.have-text summary::-webkit-details-marker { display: none; }
+.have-text summary svg { transition: transform 0.15s; }
+.have-text[open] summary svg { transform: rotate(180deg); }
+.have-text .paste { min-height: 170px; margin-top: 8px; font-size: 15px; }
+
+/* Сверка: слева свой текст, рядом услышанное. Отличия подчёркнуты, как сомнительные слова. */
+.compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-bottom: 14px; }
+.sheets > :is(.compare-bar, .compare, .order, .agreed, .stranger) { max-width: 1080px; }
+.compare { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 16px; line-height: 1.5; }
+.compare :is(td, th) { padding: 8px 10px; vertical-align: top; text-align: left; font-weight: 400; }
+.compare thead th { padding-top: 0; color: var(--muted); font-size: 13px; }
+.compare .part-head :is(th, td) { padding-top: 16px; color: var(--sand); font-size: 14px; font-weight: 600; }
+.compare .part-head .muted { padding-left: 10px; font-weight: 400; }
+.compare .line td { border-top: 1px solid var(--line); }
+.compare .line.open td { background: var(--panel); }
+.compare .at { width: 74px; padding-right: 0; }
+.compare .at button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.compare .at button:hover { background: var(--hover); color: var(--milk); }
+.compare .heard { color: var(--muted); }
+.compare .heard .only { display: block; }
+.compare .line.open .heard { color: var(--milk); }
+.compare mark { background: none; color: inherit; box-shadow: 0 2px 0 var(--amber); }
+.compare .silent .mine mark { box-shadow: none; }
+.compare .act { width: 340px; font-size: 14px; }
+.compare .act .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.compare .act .button { min-height: 32px; padding: 0 12px; }
+.compare .verdict { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-right: auto; }
+.compare .input { font-size: 16px; }
+.order { display: grid; gap: 10px; margin-bottom: 18px; padding: 14px 16px; border-radius: 10px; background: var(--raised); }
+.agreed, .stranger { display: grid; justify-items: start; gap: 12px; padding: 28px 0; }
+.agreed h2 { display: flex; align-items: center; gap: 10px; }
+.stranger p { max-width: 68ch; }
+
+.review { display: grid; grid-template: minmax(56px, auto) auto minmax(0, 1fr) / minmax(0, 1fr); grid-row: 1 / -1; min-height: 0; }
 .player { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .player .play { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
 .player .time { min-width: 86px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -77,8 +143,27 @@
 .doubts li > button.grow:hover { background: var(--hover); }
 .doubts .at { min-width: 32px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
+@media (max-width: 1180px) {
+  .compare .act { width: 210px; }
+}
 @media (max-width: 900px) {
   .choose { grid-template-columns: minmax(0, 1fr); padding: 20px 16px 48px; }
+  .set-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .set-row .about { grid-column: 2 / -1; }
+  .set-row .state { grid-area: 2 / 2; align-self: center; padding: 0 0 0 8px; }
+  .set-row .acts { grid-area: 2 / 3; }
+  /* Таблица складывается в карточки: свой текст, под ним услышанное, ниже кнопки. */
+  .compare, .compare tbody, .compare tr, .compare td, .compare th { display: block; width: auto; }
+  .compare thead { display: none; }
+  .compare .line { position: relative; padding: 10px 0; border-top: 1px solid var(--line); }
+  .compare .line.open { margin-inline: -8px; padding-inline: 8px; background: var(--panel); }
+  .compare .line td { padding: 2px 0 2px 62px; border: 0; }
+  .compare .line .at { position: absolute; top: 10px; left: 0; width: 60px; padding: 0; }
+  .compare .line .heard::before { content: "В записи: "; color: var(--muted); font-size: 13px; }
+  .compare .line.same .heard { display: none; }
+  .compare .act, .compare .part-head .act { width: auto; }
+  .compare .act .row { justify-content: flex-start; padding-top: 4px; }
+  .compare .part-head :is(th, td) { padding: 12px 0 4px; }
   .paste { min-height: 220px; }
   /* Сначала слова, которые стоит проверить, потом текст, потом замены. */
   .desk { display: flex; flex-direction: column; overflow: auto; }
@@ -96,7 +181,13 @@
   .review .top .grow, .review .again-button span { display: none; }
   .review .top .deck-title { flex: 1; min-width: 0; }
   .review .top .button { padding: 0 12px; }
+  .review .top { flex-wrap: wrap; height: auto; padding-block: 6px; }
+  .review .top .segmented { order: 5; flex: 1 0 100%; }
+  .set-foot { padding: 10px 16px; }
+  .set-foot .button { flex: 1; }
+  .asked-list li { flex-wrap: wrap; }
   .sheets { padding: 12px 10px 60px; }
+  .compare .act .button { padding: 0 9px; }
   .lines.timed .line { padding-left: 50px; }
   .lines.timed textarea { left: 50px; width: calc(100% - 50px); }
   .lines .at { width: 46px; }

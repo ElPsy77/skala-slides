@@ -1,6 +1,7 @@
 import { type Draft, produce } from "immer";
-import { ArrowLeft, Check, ChevronDown, Combine, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
+import { ArrowLeft, AudioLines, Check, ChevronDown, Combine, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { compare } from "../core/check";
 import { History } from "../core/history";
 import { KIND_NAMES } from "../core/labels";
 import { addAfter, breaks, count, detachPart, type Doubt, doubts, joinWithPrevious, removePart, repeatAfter, replaceAll, retype, type Review, type ReviewPart, splitPart, type TimedPart, timeline } from "../core/review";
@@ -8,9 +9,10 @@ import { capitalizeHoly, hasKazakh } from "../core/text";
 import type { PartKind } from "../core/types";
 import { api } from "../state/api";
 import { type Player, useHeard, usePlayer } from "../state/player";
-import { Button, IconButton, Menu, type MenuItem } from "./bits";
+import { Button, IconButton, Menu, type MenuItem, Segmented } from "./bits";
+import { CheckNotes, CheckPane } from "./Check";
 import { PlayerBar } from "./Player";
-import { clock, plural } from "./words";
+import { clock, places, plural } from "./words";
 
 type Edit = (change: (r: Draft<Review>) => void, key?: string) => void;
 interface Spot {
@@ -159,8 +161,26 @@ function Repeat({ time, index, player, edit }: { time: TimedPart; index: number;
   );
 }
 
-export function ReviewScreen({ start, onChange, onDone, onBack, onAgain }: { start: Review; onChange: (r: Review) => void; onDone: (r: Review) => void; onBack: () => void; onAgain?: () => void }) {
+interface ReviewProps {
+  start: Review;
+  /** Что сделает главная кнопка. */
+  done: string;
+  onChange: (r: Review) => void;
+  onDone: (r: Review) => void;
+  onBack: () => void;
+  onAgain?: () => void;
+  /** Приложить запись к песне, у которой есть только текст. */
+  onRecord?: () => void;
+  /** Текст не от этой записи: выбрать другой или взять слова из записи. */
+  onText?: () => void;
+  onWords?: () => void;
+}
+
+export function ReviewScreen({ start, done, onChange, onDone, onBack, onAgain, onRecord, onText, onWords }: ReviewProps) {
   const { review, edit, step } = useUndoable(start, onChange);
+  const compared = !!review.given && !!review.words?.length;
+  const [mode, setMode] = useState<"check" | "text">(compared ? "check" : "text");
+  const checking = compared && mode === "check";
   const [spot, setSpot] = useState<Spot | null>(null);
   const [find, setFind] = useState("");
   const [to, setTo] = useState("");
@@ -171,7 +191,9 @@ export function ReviewScreen({ start, onChange, onDone, onBack, onAgain }: { sta
   }, [review.audio?.id]);
 
   const time = useMemo(() => timeline(review), [review.parts, review.order, review.words]);
-  const unsure = useMemo(() => doubts(review, time), [review, time]);
+  // Текст дал человек: в его словах программа не сомневается, ей есть с чем их сравнить.
+  const unsure = useMemo(() => (compared ? [] : doubts(review, time)), [review, time, compared]);
+  const check = useMemo(() => (compared ? compare(review) : null), [compared, review.parts, review.order, review.words, review.accepted]);
   const holy = useMemo(() => review.parts.reduce((n, p) => n + capitalizeHoly(p.text).changes, 0), [review.parts]);
   const found = useMemo(() => count(review, find), [review, find]);
   const ready = review.parts.some((p) => p.text.trim());
@@ -204,13 +226,16 @@ export function ReviewScreen({ start, onChange, onDone, onBack, onAgain }: { sta
       <header className="top">
         <IconButton label="Назад" onClick={onBack}><ArrowLeft size={18} /></IconButton>
         <input className="deck-title" value={review.title} placeholder="Название песни" aria-label="Название песни" onChange={(e) => edit((r) => void (r.title = e.target.value), "title")} />
+        {compared && <Segmented<"check" | "text"> label="Что показать" value={mode} onChange={setMode} options={[{ value: "check", label: "Сверка с записью" }, { value: "text", label: "Текст по частям" }]} />}
         <span className="grow" />
+        {onRecord && <Button className="again-button" onClick={onRecord} title="Приложить запись и сверить с ней текст"><AudioLines size={16} /><span>Сверить с записью</span></Button>}
         {onAgain && <Button className="again-button" onClick={onAgain} title="Распознать запись заново"><RotateCcw size={16} /><span>Распознать заново</span></Button>}
-        <Button kind="primary" disabled={!ready} onClick={() => onDone(review)}>{review.song ? "Обновить слайды" : "Создать слайды"}</Button>
+        <Button kind="primary" disabled={!ready} onClick={() => onDone(review)}>{done}</Button>
       </header>
-      {player && review.audio && <PlayerBar player={player} peaks={peaks} duration={review.audio.duration} parts={time} />}
+      {player && review.audio && <PlayerBar player={player} peaks={peaks} duration={review.audio.duration} parts={check ? check.bands : time} />}
       <div className="desk">
-        <div className="sheets scroll">
+        {checking && check && <CheckPane check={check} player={player} edit={edit} {...(onText && { onText })} {...(onWords && { onWords })} />}
+        {!checking && <div className="sheets scroll">
           {time.map((t, i) => {
             const part = review.parts.find((p) => p.id === t.part)!;
             return t.first
@@ -219,9 +244,16 @@ export function ReviewScreen({ start, onChange, onDone, onBack, onAgain }: { sta
           })}
           <Button kind="quiet" onClick={() => { let id = ""; edit((r) => { id = addAfter(r, null); }); setSpot({ part: id, from: 0, to: 0 }); }}><Plus size={16} />Добавить часть</Button>
           <p className="muted small tip">Два раза Enter делят часть на две. Backspace в самом начале части соединяет её с предыдущей.</p>
-        </div>
+        </div>}
         <aside className="checks scroll">
-          {review.words && (
+          {checking && check && <CheckNotes check={check} edit={edit} />}
+          {!checking && check && (
+            <section>
+              <h3>{check.stranger ? "Запись, похоже, от другой песни" : check.open ? `Расходится с записью: ${places(check.open)}` : "С записью сверено"}</h3>
+              <Button onClick={() => setMode("check")}>Показать сверку</Button>
+            </section>
+          )}
+          {review.words && !compared && (
             <section>
               <h3>{unsure.length ? `Стоит проверить: ${plural(unsure.length, "слово", "слова", "слов")}` : "Сомнительных слов нет"}</h3>
               <p className="muted small">{unsure.length ? "Эти слова расслышались хуже всего. Нажмите на слово, чтобы услышать его." : "Всё равно пробегите текст глазами: программа могла уверенно ошибиться."}</p>

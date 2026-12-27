@@ -1,6 +1,6 @@
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, ImageUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { flatten, LIMITS, reflow, repage, ROCK, setSlideStyle, SUNSET } from "../core/project";
+import { flatten, LIMITS, reflow, repage, ROCK, setSlideStyle, setSongStyle, songTitle, SUNSET } from "../core/project";
 import { buildScene, FULL_HD } from "../core/scene";
 import { hasKazakh } from "../core/text";
 import type { Align, Background, BackgroundKind, Position, Project, SlideStyle, Style, TransitionKind } from "../core/types";
@@ -51,7 +51,7 @@ const alike = (a: SlideStyle, b: SlideStyle) => a.font === b.font && a.size === 
 export function DesignPanel() {
   const project = useEditor((s) => s.project)!;
   const selected = useEditor((s) => s.selected);
-  const [wish, setWish] = useState<"all" | "slide">("all");
+  const [wish, setWish] = useState<"all" | "song" | "slide">("all");
   const [fonts, setFonts] = useState<FontInfo[]>(known ?? []);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -63,9 +63,14 @@ export function DesignPanel() {
   const lyric = slide?.type === "lyrics" ? slide : null;
   const scope = lyric ? wish : "all";
   const at = lyric && { song: lyric.songId, part: lyric.partId, slide: lyric.slideId };
-  const now: SlideStyle = scope === "slide" ? { ...project.style, ...lyric!.style } : project.style;
+  const song = lyric && project.songs.find((s) => s.id === lyric.songId);
+  const now: SlideStyle = scope === "slide" ? { ...project.style, ...lyric!.style } : scope === "song" ? { ...project.style, ...song!.style } : project.style;
   const change = (c: Partial<SlideStyle>, key = Object.keys(c).join()) =>
-    edit((p) => (scope === "slide" && at ? setSlideStyle(p, at, c) : void Object.assign(p.style, c)), `style:${scope === "slide" ? at?.slide : "all"}:${key}`);
+    edit((p) => {
+      if (scope === "slide" && at) setSlideStyle(p, at, c);
+      else if (scope === "song" && at) setSongStyle(p, at.song, c);
+      else Object.assign(p.style, c);
+    }, `style:${scope === "slide" ? at?.slide : scope === "song" ? at?.song : "all"}:${key}`);
   const background = (b: Partial<Background>) => change({ background: { ...now.background, ...b } }, `background:${Object.keys(b).join()}`);
   const preset = (s: Style) => {
     const { caption: _, ...own } = structuredClone(s);
@@ -73,6 +78,8 @@ export function DesignPanel() {
   };
 
   const slidesOwn = useMemo(() => project.songs.flatMap((s) => s.parts.flatMap((p) => p.slides.filter((x) => x.style))).length, [project.songs]);
+  const songsOwn = project.songs.filter((s) => s.style).length;
+  const slideHasOwn = !!at && !!song?.parts.find((p) => p.id === at.part)?.slides.find((s) => s.id === at.slide)?.style;
   const manual = project.songs.flatMap((s) => s.parts).filter((p) => p.manual).length;
   const font = fonts.find((f) => f.family === now.font);
   const kazakh = useMemo(() => hasKazakh(JSON.stringify(project.songs.map((s) => s.parts))), [project.songs]);
@@ -90,17 +97,22 @@ export function DesignPanel() {
 
   return (
     <aside className="design scroll" aria-label="Оформление">
-      <Segmented label="Что меняем" value={scope} onChange={setWish} options={[{ value: "all", label: "Вся презентация" }, { value: "slide", label: "Этот слайд" }]} />
-      {wish === "slide" && !lyric && <p className="muted small">У слайдов с логотипом общий вид. Выберите слайд с текстом.</p>}
-      {scope === "slide" && (
+      <Segmented label="Что меняем" value={scope} onChange={setWish} options={[{ value: "all", label: "Вся презентация" }, { value: "song", label: "Эта песня" }, { value: "slide", label: "Этот слайд" }]} />
+      {wish !== "all" && !lyric && <p className="muted small">У слайдов с логотипом общий вид. Выберите слайд с текстом.</p>}
+      {scope === "song" && (
         <p className="muted small">
-          {lyric!.style ? <>У слайда свой вид. <button type="button" className="link" onClick={() => edit((p) => setSlideStyle(p, at!, null))}>Вернуть общий</button></> : "Изменения коснутся только выбранного слайда и его повторов."}
+          {song!.style ? <>У песни свой вид. <button type="button" className="link" onClick={() => edit((p) => setSongStyle(p, song!.id, null))}>Вернуть общий</button></> : `Изменения коснутся только песни «${songTitle(song!)}».`}
         </p>
       )}
-      {scope === "all" && slidesOwn > 0 && (
+      {scope === "slide" && (
         <p className="muted small">
-          У {plural(slidesOwn, "слайда", "слайдов", "слайдов")} свой вид, общий на них не действует.{" "}
-          <button type="button" className="link" onClick={() => edit((p) => { for (const s of p.songs) for (const q of s.parts) for (const x of q.slides) delete x.style; })}>Сделать всё одинаковым</button>
+          {slideHasOwn ? <>У слайда свой вид. <button type="button" className="link" onClick={() => edit((p) => setSlideStyle(p, at!, null))}>Вернуть общий</button></> : "Изменения коснутся только выбранного слайда и его повторов."}
+        </p>
+      )}
+      {scope === "all" && slidesOwn + songsOwn > 0 && (
+        <p className="muted small">
+          Свой вид у {[songsOwn ? plural(songsOwn, "песни", "песен", "песен") : "", slidesOwn ? plural(slidesOwn, "слайда", "слайдов", "слайдов") : ""].filter(Boolean).join(" и ")}, общий на них не действует.{" "}
+          <button type="button" className="link" onClick={() => edit((p) => { for (const s of p.songs) { delete s.style; for (const q of s.parts) for (const x of q.slides) delete x.style; } })}>Сделать всё одинаковым</button>
         </p>
       )}
 

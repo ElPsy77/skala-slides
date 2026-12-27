@@ -224,6 +224,24 @@ test("во время показа крестик не гасит экран з�
   act(() => useDoing.setState({ show: false }));
 });
 
+test("крестик спрашивает, пока программа слушает песни, даже если их экран уже закрыт", async () => {
+  api.status = async () => ({ ...STATUS, busy: true });
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  expect(text()).toContain("Программа слушает песню");
+  expect(asked("quit")).toEqual([]);
+  await press("Всё равно закрыть");
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1));
+});
+
+test("сервер не отвечает: крестик всё равно закрывает программу", async () => {
+  api.status = () => new Promise(() => {});
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  expect(calls[0]![0]).toBe("closing"); // окно узнаёт, что страница жива, раньше, чем ответит сервер
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1), 3000);
+});
+
 test("файл сохраняется туда, куда указал человек, с русским именем", async () => {
   vi.stubGlobal("fetch", async () => new Response("данные", { headers: { "content-disposition": "attachment; filename*=UTF-8''%D0%9F%D0%B5%D1%81%D0%BD%D1%8F.pptx" } }));
   answers.save_file = "Песня.pptx";

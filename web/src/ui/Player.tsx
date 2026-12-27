@@ -5,7 +5,10 @@ import { type Player, useHeard } from "../state/player";
 import { Button, IconButton } from "./bits";
 import { clock } from "./words";
 
-function Wave({ player, peaks, duration, parts }: { player: Player; peaks: number[]; duration: number; parts: TimedPart[] }) {
+/** Часть песни на дорожке записи. */
+type Band = Pick<TimedPart, "occ" | "kind" | "name" | "s" | "e">;
+
+function Wave({ player, peaks, duration, parts }: { player: Player; peaks: number[]; duration: number; parts: Band[] }) {
   const box = useRef<HTMLDivElement>(null);
   const share = useHeard(player, (p) => Math.round((p.time / duration) * 2000) / 2000, 0);
   const path = useMemo(() => peaks.map((v, i) => `M${i + 0.5} ${50 - Math.max(1.5, v * 46)}V${50 + Math.max(1.5, v * 46)}`).join(""), [peaks]);
@@ -36,7 +39,7 @@ function Wave({ player, peaks, duration, parts }: { player: Player; peaks: numbe
   );
 }
 
-export function PlayerBar({ player, peaks, duration, parts }: { player: Player; peaks: number[]; duration: number; parts: TimedPart[] }) {
+export function PlayerBar({ player, peaks, duration, parts }: { player: Player; peaks: number[]; duration: number; parts: Band[] }) {
   const playing = useHeard(player, (p) => p.playing, false);
   const second = useHeard(player, (p) => Math.floor(p.time), 0);
   const broken = useHeard(player, (p) => p.problem, false);

@@ -421,6 +421,19 @@ function readCheck(v: unknown): SongCheck | null {
   return { text: x.text, settled, ...(typeof x.open === "number" && { open: Math.round(num(x.open, 0, [0, 1e4])) }) };
 }
 
+export function readAudio(v: unknown): SongAudio | null {
+  const a = obj(v);
+  return /^[0-9a-f]{16,64}$/.test(str(a.id)) ? { id: str(a.id), name: str(a.name, "Запись"), duration: num(a.duration, 0, [0, 1e5]) } : null;
+}
+
+export function readWords(v: unknown): Word[] {
+  return arr(v).flatMap((w): Word[] => {
+    const y = obj(w);
+    const ok = typeof y.w === "string" && [y.s, y.e, y.p].every((n) => typeof n === "number" && Number.isFinite(n));
+    return ok ? [{ w: str(y.w, "", 100), s: y.s as number, e: y.e as number, p: y.p as number }] : [];
+  });
+}
+
 function readSong(v: unknown, base: Style): Song | null {
   const x = obj(v);
   const parts = arr(x.parts).flatMap((q): Part[] => {
@@ -435,13 +448,8 @@ function readSong(v: unknown, base: Style): Song | null {
   const used = new Set(order.map((o) => o.part));
   // Потерянный порядок восстанавливаем так, чтобы ни одна часть не пропала.
   order = [...order, ...parts.filter((q) => !used.has(q.id)).map((q) => ({ id: uid(), part: q.id }))];
-  const a = obj(x.audio);
-  const audio: SongAudio | null = /^[0-9a-f]{16,64}$/.test(str(a.id)) ? { id: str(a.id), name: str(a.name, "Запись"), duration: num(a.duration, 0, [0, 1e5]) } : null;
-  const words = arr(x.words).flatMap((w): Word[] => {
-    const y = obj(w);
-    const ok = typeof y.w === "string" && [y.s, y.e, y.p].every((n) => typeof n === "number" && Number.isFinite(n));
-    return ok ? [{ w: str(y.w, "", 100), s: y.s as number, e: y.e as number, p: y.p as number }] : [];
-  });
+  const audio = readAudio(x.audio);
+  const words = readWords(x.words);
   const check = readCheck(x.check);
   return { id: id(x.id), title: str(x.title), parts, order, ...(audio && { audio }), ...(words.length > 0 && { words }), ...(check && { check }), ...readOwnStyle(x.style, base) };
 }

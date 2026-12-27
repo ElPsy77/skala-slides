@@ -5,10 +5,12 @@ import { api, errorText } from "../state/api";
 import { desktop } from "../state/desktop";
 import { deckOf, settled, useEditor } from "../state/editor";
 import { useIncoming } from "../state/incoming";
+import { AUDIO_ACCEPT } from "../state/files";
 import { useMarkDoing } from "../state/leaving";
 import { go } from "../state/router";
+import { useSet } from "../state/set";
 import { toast, useToasts } from "../state/toasts";
-import { AddSong } from "./AddSong";
+import { AddSong, type Start } from "./AddSong";
 import { Button, IconButton, Menu, Segmented } from "./bits";
 import { DesignPanel } from "./DesignPanel";
 import { ConflictDialog, ExportDialog, VersionsDialog } from "./dialogs";
@@ -37,7 +39,9 @@ export function Editor({ id }: { id: string }) {
   const { edit, undo, redo, step, select } = useEditor.getState();
   const [problem, setProblem] = useState("");
   const [tab, setTab] = useState<Tab>("text");
-  const [adding, setAdding] = useState<{ file?: File; song?: string } | null>(null);
+  const [adding, setAdding] = useState<Start | null>(null);
+  const recorder = useRef<HTMLInputElement>(null);
+  const recorded = useRef("");
   const [dialog, setDialog] = useState<"export" | "versions" | null>(null);
   const [show, setShow] = useState<{ start: number; way: "second" | "here" | "window" } | null>(null);
   const incoming = useIncoming();
@@ -48,6 +52,7 @@ export function Editor({ id }: { id: string }) {
     setProblem("");
     settled().then(() => api.project(id)).then((raw) => {
       if (!here.current) return;
+      useSet.getState().open(id);
       if (useEditor.getState().load(readProject(raw), (raw as { saved?: { by?: string } }).saved?.by) === "restored") toast("Вернул правки, которые не успели сохраниться", { action: { label: "Отменить", run: undo } });
     }, (e) => setProblem(errorText(e)));
   }, [id]);
@@ -57,6 +62,7 @@ export function Editor({ id }: { id: string }) {
     return () => {
       here.current = false;
       useEditor.getState().close();
+      useSet.getState().close();
     };
   }, [load]);
   useEffect(() => {
@@ -64,8 +70,8 @@ export function Editor({ id }: { id: string }) {
   }, [project?.title]);
   useEffect(() => {
     if (!project || !incoming.song) return;
-    setAdding(incoming.file ? { file: incoming.file } : {});
-    useIncoming.setState({ file: null, song: false });
+    setAdding(incoming.files.length ? { files: incoming.files } : {});
+    useIncoming.setState({ files: [], song: false });
   }, [project, incoming]);
 
   const start = useCallback(async (from: "start" | "current", wish?: "here" | "window") => {
@@ -150,7 +156,8 @@ export function Editor({ id }: { id: string }) {
             </Menu>
           </div>
         </header>
-        <TextPanel onAdd={() => setAdding({})} onReview={(song) => setAdding({ song })} />
+        <TextPanel onAdd={(after) => setAdding(after ? { after } : {})} onReview={(song) => setAdding({ song })} onRecord={(song) => { recorded.current = song; recorder.current!.click(); }} />
+        <input ref={recorder} type="file" hidden accept={AUDIO_ACCEPT} aria-label="Запись песни" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setAdding({ song: recorded.current, files: [f] }); }} />
         <Stage />
         <DesignPanel />
         <nav className="tabs">

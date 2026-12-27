@@ -27,7 +27,10 @@
 .song > header input:hover { border-color: var(--line); }
 .song > header input:focus { outline: none; border-color: var(--sand); background: var(--field); }
 .listen { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px 34px; padding: 3px 0; border: 0; background: none; color: var(--muted); font-size: 13px; }
+.listen.note { color: var(--sand); }
 .listen:hover { color: var(--milk); text-decoration: underline; text-underline-offset: 3px; }
+.waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 12px 12px 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.waiting .small { display: block; }
 .dragging-song .song > :not(header) { display: none; }
 .dragging-song .song { padding: 6px 0; }
 
@@ -132,7 +135,7 @@
   .stage .under { padding-bottom: 10px; }
 }
 @media (max-width: 1180px) and (min-width: 761px) {
-  .design { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-content: start; gap: 14px 24px; }
+  .design { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-content: start; align-items: start; gap: 14px 24px; }
   .design > .segmented, .design > p { grid-column: 1 / -1; }
   .design > .segmented { justify-self: start; }
   .design > section:first-of-type { border-top: 0; }

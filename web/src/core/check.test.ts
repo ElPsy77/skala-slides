@@ -219,4 +219,6 @@ test("время строки и всех её повторов известно
   const x = c.compare(review(TEXT, words));
   expect(x.parts[0]!.rows[1]).toMatchObject({ s: words[5]!.s, e: words[8]!.e });
   expect(x.parts[1]!.times).toEqual([words[9]!.s, words.at(-14)!.s]);
+  expect(x.bands.map((b) => b.name)).toEqual(["1 куплет", "Припев", "2 куплет", "Припев"]);
+  expect(x.bands[1]).toMatchObject({ kind: "chorus", s: words[9]!.s, e: words[22]!.e });
 });

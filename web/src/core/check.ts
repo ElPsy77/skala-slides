@@ -7,6 +7,7 @@ import { detachPart, repeatAfter, type Review, type ReviewPart } from "./review"
 import { classify, findStructure } from "./structure";
 import { editDistance, sameLetters, similarity, tidyLine } from "./text";
 import { uid } from "./project";
+import type { PartKind } from "./types";
 
 /** Кусок строки. off: здесь текст и запись расходятся. */
 export interface Bit {
@@ -49,7 +50,16 @@ export interface SungOrder {
   parts: ReviewPart[];
   order: string[];
 }
+/** Где в записи звучит часть: для дорожки проигрывателя. */
+export interface Band {
+  occ: string;
+  kind: PartKind;
+  name: string;
+  s: number;
+  e: number;
+}
 export interface Check {
+  bands: Band[];
   parts: CheckedPart[];
   /** Сколько мест ждут решения. */
   open: number;
@@ -111,7 +121,7 @@ const edges = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
 export function compare(r: Pick<Review, "parts" | "order" | "words" | "accepted" | "named">): Check {
   const words: Heard[] = (r.words ?? []).map((w) => ({ text: w.w, letters: sameLetters(w.w), s: w.s, e: w.e, p: w.p })).filter((w) => w.letters);
-  const none: Check = { parts: [], open: 0, known: 0, stranger: false, sung: null };
+  const none: Check = { bands: [], parts: [], open: 0, known: 0, stranger: false, sung: null };
   if (!words.length) return none;
   const accepted = new Set(r.accepted);
   const names = namesInOrder(r.parts, r.order);
@@ -310,8 +320,7 @@ export function compare(r: Pick<Review, "parts" | "order" | "words" | "accepted"
       }
       return list;
     });
-    const starts = own.map((x) => Math.min(...[...x.lines.values()].flat().flatMap((q) => (q.heard === null ? [] : [words[q.heard]!.s]))));
-    return { part: p.part.id, name: names.get(p.part.id)!, times: starts, silent: !own.length, rows };
+    return { part: p.part.id, name: names.get(p.part.id)!, times: own.map((x) => spanOf(x).s), silent: !own.length, rows };
   });
 
   const share = known.size / words.length;
@@ -319,7 +328,13 @@ export function compare(r: Pick<Review, "parts" | "order" | "words" | "accepted"
   const sung = stranger ? null : sungOrder();
   const waits = (x: Row) => !x.settled && (x.state === "differs" || x.state === "silent" || x.state === "extra");
   const open = checked.reduce((n, p) => n + (p.silent ? Number(p.rows.some(waits)) : p.rows.filter(waits).length), 0) + Number(!!sung && !sung.settled);
-  return { parts: checked, open, known: share, stranger, sung };
+  const bands = stranger ? [] : sings.map((x, i): Band => ({ occ: `${i}`, kind: parts[x.part]!.part.kind, name: names.get(parts[x.part]!.part.id)!, ...spanOf(x) }));
+  return { bands, parts: checked, open, known: share, stranger, sung };
+
+  function spanOf(x: (typeof sings)[number]): { s: number; e: number } {
+    const own = [...x.lines.values()].flat().flatMap((q) => (q.heard === null ? [] : [words[q.heard]!]));
+    return { s: Math.min(...own.map((w) => w.s)), e: Math.max(...own.map((w) => w.e)) };
+  }
 
   // --- порядок частей ------------------------------------------------------------------------
   function sungOrder(): SungOrder | null {

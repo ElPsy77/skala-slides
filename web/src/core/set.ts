@@ -1,0 +1,189 @@
+/** Набор песен, которые готовят к презентации. У каждой есть запись, готовый текст или то и другое.
+ *  Что к чему относится, решает человек: по порядку файлов и по именам программа ничего сама не соединяет, только предлагает.
+ *  Функции меняют черновик immer. */
+
+import { compare } from "./check";
+import { isLanguage, type Language } from "./languages";
+import { parseLyrics } from "./lyrics";
+import { titleFromFile } from "./names";
+import { readAudio, readWords, uid } from "./project";
+import { applyReview, doubts, readReview, type Review, reviewFromDraft, timeline } from "./review";
+import { draftFromWords } from "./song";
+import { normalize } from "./text";
+import type { Project, SongAudio, Word } from "./types";
+
+export interface SetItem {
+  id: string;
+  /** Название, которое дал человек. Пусто: возьмём из текста или из имени файла. */
+  title: string;
+  /** Имя файла, который ещё копируется. */
+  copying?: string;
+  audio?: SongAudio;
+  /** Готовый текст, как его дал человек. */
+  text?: string;
+  textFile?: string;
+  /** Похоже на несколько песен, но человек сказал, что это одна. */
+  whole?: boolean;
+  /** На каком языке слушать и отделять ли голос: ответ человека. */
+  language?: Language;
+  separate?: boolean;
+  /** Задание на сервере. По нему слушать продолжают и после закрытия страницы. */
+  job?: string;
+  words?: Word[];
+  /** Черновик проверки, если песню уже открывали. */
+  review?: Review;
+  /** Человек проверил песню. */
+  checked?: boolean;
+  problem?: string;
+}
+
+/** copy: копируется. wait: запись ждёт ответа о языке. listen: программа слушает. ready: можно проверять. empty: нет ни записи, ни текста. */
+export type Step = "copy" | "wait" | "listen" | "ready" | "empty";
+
+export const fromAudio = (audio: SongAudio): SetItem => ({ id: uid(), title: "", audio });
+export const fromText = (text: string, { file = "" } = {}): SetItem => ({ id: uid(), title: "", text, ...(file && { textFile: file }) });
+
+export function stepOf(x: SetItem): Step {
+  if (x.copying) return "copy";
+  if (x.job) return "listen";
+  if (x.audio && !x.words) return "wait";
+  return x.words || x.review || x.text?.trim() ? "ready" : "empty";
+}
+
+export const titleOf = (x: SetItem): string => x.title.trim() || (x.text && parseLyrics(x.text).title) || titleFromFile(x.textFile ?? "") || titleFromFile(x.audio?.name ?? "");
+
+const made = new WeakMap<SetItem, Review>();
+/** Черновик проверки. Есть готовый текст: на слайды пойдёт он, а услышанное нужно только для сверки. null: песню ещё не слушали. */
+export function reviewOf(x: SetItem, rules: Pick<Project, "maxChars">): Review | null {
+  if (x.review) return x.review;
+  if (stepOf(x) !== "ready") return null;
+  let r = made.get(x);
+  if (!r) {
+    const extra = { title: titleOf(x), ...(x.audio && { audio: x.audio }), ...(x.words && { words: x.words }) };
+    r = x.text?.trim() ? reviewFromDraft(parseLyrics(x.text), { ...extra, given: true }) : reviewFromDraft(draftFromWords(x.words ?? [], rules.maxChars), extra);
+    made.set(x, r);
+  }
+  return r;
+}
+
+export interface ToCheck {
+  /** Сколько мест ждут решения. */
+  open: number;
+  /** Сколько строк расслышано иначе, но неуверенно. */
+  unsure: number;
+  /** Похоже, запись от другой песни. */
+  stranger: boolean;
+}
+const counted = new WeakMap<Review, ToCheck>();
+export function leftIn(r: Review): ToCheck {
+  let n = counted.get(r);
+  if (!n) {
+    if (!r.words) n = { open: 0, unsure: 0, stranger: false };
+    else if (r.given) {
+      const c = compare(r);
+      n = { open: c.open, unsure: c.parts.flatMap((p) => p.rows).filter((x) => x.state === "unsure").length, stranger: c.stranger };
+    } else n = { open: doubts(r, timeline(r)).length, unsure: 0, stranger: false };
+    counted.set(r, n);
+  }
+  return n;
+}
+export function toCheck(x: SetItem, rules: Pick<Project, "maxChars">): ToCheck {
+  const r = reviewOf(x, rules);
+  return r ? leftIn(r) : { open: 0, unsure: 0, stranger: false };
+}
+
+// --- что к чему относится ------------------------------------------------------------------
+
+const baseName = (file: string) => normalize(file.replace(/\.[a-z0-9]{2,5}$/i, "")).replace(/^\d{1,2} (?=\S)/, "");
+
+/** Записи и тексты с одинаковыми именами файлов. Это повод спросить, а не соединить. */
+export function twins(items: SetItem[]): { audio: string; text: string }[] {
+  const songs = items.filter((x) => x.audio && !x.text);
+  return items.flatMap((t) => {
+    const name = t.text && !t.audio && t.textFile ? baseName(t.textFile) : "";
+    const same = name ? songs.filter((a) => baseName(a.audio!.name) === name) : [];
+    return same.length === 1 ? [{ audio: same[0]!.id, text: t.id }] : [];
+  });
+}
+
+const get = (items: SetItem[], id: string) => items.find((x) => x.id === id);
+
+/** Источник сменился: проверять нужно заново. Услышанные слова остаются, второй раз слушать запись незачем. */
+function afresh(x: SetItem): void {
+  delete x.review;
+  delete x.checked;
+  delete x.problem;
+}
+
+/** Текст второй песни переходит к записи первой. Прежний её текст не пропадает, а остаётся отдельной песней. */
+export function join(items: SetItem[], audio: string, text: string): void {
+  const [a, t] = [get(items, audio), get(items, text)];
+  if (!a || !t || a === t || t.text === undefined) return;
+  const was = { text: a.text, textFile: a.textFile };
+  giveText(a, t.text, t.textFile);
+  a.title ||= t.title;
+  if (was.text !== undefined) {
+    giveText(t, was.text, was.textFile);
+    t.title = "";
+  } else remove(items, text);
+}
+
+export function giveText(x: SetItem, text: string, file?: string): void {
+  x.text = text;
+  if (file) x.textFile = file;
+  else delete x.textFile;
+  afresh(x);
+}
+
+/** Текст снова становится отдельной песней. */
+export function split(items: SetItem[], id: string): void {
+  const a = get(items, id);
+  if (!a?.audio || a.text === undefined) return;
+  items.splice(items.indexOf(a) + 1, 0, fromText(a.text, { ...(a.textFile && { file: a.textFile }) }));
+  delete a.text;
+  delete a.textFile;
+  afresh(a);
+}
+
+export function move(items: SetItem[], from: number, to: number): void {
+  if (items[from] && to >= 0 && to < items.length) items.splice(to, 0, ...items.splice(from, 1));
+}
+
+export function remove(items: SetItem[], id: string): void {
+  const i = items.findIndex((x) => x.id === id);
+  if (i >= 0) items.splice(i, 1);
+}
+
+/** Готовые песни набора становятся песнями презентации, в том же порядке. after: после какой поставить; null: в конец. */
+export function addAll(p: Project, items: SetItem[], after: string | null): string[] {
+  let last = after;
+  return items.flatMap((x) => {
+    const r = reviewOf(x, p);
+    if (!r) return [];
+    last = applyReview(p, r, { after: last, open: leftIn(r).open });
+    return [last];
+  });
+}
+
+// --- чтение незаконченного набора ----------------------------------------------------------------
+
+const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+export function readSet(data: unknown): SetItem[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((v): SetItem[] => {
+    const x = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+    if (typeof x.id !== "string") return [];
+    const [audio, words, review, copying] = [readAudio(x.audio), readWords(x.words), readReview(x.review), text(x.copying)];
+    // Файл живёт только в открытой странице: закрыли её посреди копирования, и продолжить нечем.
+    const problem = copying ? `Файл «${copying}» не успел скопироваться. Добавьте его ещё раз.` : text(x.problem);
+    const item: SetItem = {
+      id: x.id, title: text(x.title) ?? "",
+      ...(audio && { audio }), ...(text(x.text) !== undefined && { text: text(x.text)! }), ...(text(x.textFile) && { textFile: text(x.textFile)! }),
+      ...(isLanguage(x.language) && { language: x.language }), ...(x.separate === true && { separate: true }),
+      ...(audio && text(x.job) && { job: text(x.job)! }), ...(words.length > 0 && { words }), ...(review && { review }),
+      ...(x.checked === true && { checked: true }), ...(x.whole === true && { whole: true }), ...(problem && { problem }),
+    };
+    return item.audio || item.text !== undefined || item.review || item.problem ? [item] : [];
+  });
+}
