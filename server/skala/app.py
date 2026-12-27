@@ -331,7 +331,7 @@ def create_app(
             finally:
                 tmp.unlink(missing_ok=True)
 
-        return jobs.submit(work, failure="Не удалось скачать файл. Сохраните песню на компьютер и загрузите файлом.")
+        return jobs.submit(work, failure="Не удалось скачать файл. Сохраните песню на компьютер и загрузите файлом.", line="download")
 
     @app.get("/api/audio/{aid}")
     def audio_meta(aid: str):
@@ -349,9 +349,24 @@ def create_app(
     # --- распознавание ------------------------------------------------------------
     @app.post("/api/transcribe", status_code=202)
     def transcribe(data: Annotated[dict[str, Any], Body()]):
-        source = audio.source(str(data.get("audio") or ""))
+        aid = str(data.get("audio") or "")
+        source = audio.source(aid)
         language, separate = str(data.get("language") or "auto"), bool(data.get("separate"))
-        return jobs.submit(lambda report, cancelled: engine.transcribe(source, language, separate, report, cancelled))
+
+        def work(report, cancelled):
+            heard = engine.transcribe(source, language, separate, report, cancelled)
+            try:
+                audio.keep_heard(aid, {**heard, "language": language, "separate": separate})
+            except OSError as e:  # не поместилось на диск: открытая страница слова всё равно получит
+                log.warning("услышанное не записалось: %s", e)
+            return heard
+
+        return jobs.submit(work)
+
+    @app.get("/api/audio/{aid}/heard")
+    def audio_heard(aid: str):
+        """Что услышано в записи в последний раз. Само распознавание отсюда не начинается."""
+        return audio.heard(aid) or say(404, "Эту запись программа ещё не слушала.")
 
     @app.get("/api/jobs/{jid}")
     def job(jid: str):

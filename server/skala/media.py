@@ -200,6 +200,16 @@ class AudioLibrary:
             write_atomic(saved, json.dumps(level))
         return json.loads(saved.read_text(encoding="utf-8"))
 
+    def keep_heard(self, aid: str, heard: dict[str, Any]) -> None:
+        """Услышанные слова ложатся рядом с записью. Страницу могли закрыть, а за ней и программу: слушать второй раз не придётся."""
+        write_atomic(self._dir(aid) / "heard.json", json.dumps(heard, ensure_ascii=False))
+
+    def heard(self, aid: str) -> dict[str, Any] | None:
+        try:
+            return json.loads((self._dir(aid) / "heard.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
     def playable(self, aid: str) -> Path:
         """Файл, который точно проиграет браузер."""
         meta, src = self.meta(aid), self.source(aid)

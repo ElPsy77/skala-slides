@@ -19,7 +19,7 @@ from pptx import Presentation
 from audio_samples import write_audio
 from skala import fonts, supplies
 from skala.app import create_app
-from skala.asr.engine import LANGUAGES, NoVoice
+from skala.asr.engine import LANGUAGES, Cancelled, NoVoice
 from skala.config import RESOURCES, Paths
 from skala.links import LinkError
 from skala.pictures import Pictures
@@ -241,6 +241,125 @@ def test_no_voice_is_reported_in_words(api, engine, tmp_path):
     a = upload(api, tmp_path)
     j = wait(api, api.post("/api/transcribe", json={"audio": a["id"]}).json())
     assert j["status"] == "error" and "минусовка" in j["error"]
+
+
+# --- несколько песен сразу ----------------------------------------------------
+class Choir(FakeEngine):
+    """Слушает песню, пока её не отпустят, и помнит, сколько слушала одновременно."""
+
+    def __init__(self):
+        super().__init__()
+        self.go, self.now, self.most, self.order = threading.Event(), 0, 0, []
+
+    def transcribe(self, path, language, separate, report, cancelled):
+        self.now += 1
+        self.most = max(self.most, self.now)
+        self.order.append(language)
+        try:
+            for _ in range(500):
+                report("listen", 0.3)
+                if cancelled():
+                    raise Cancelled()
+                if self.go.wait(0.01):
+                    break
+            if language == "kk":
+                raise NoVoice()
+            return {"words": [{"w": language, "s": 0.1, "e": 0.5, "p": 0.9}], "duration": 1.0}
+        finally:
+            self.now -= 1
+
+
+@pytest.fixture
+def choir(paths, web):
+    def fetch(url, write, *, progress=None, **_):
+        write(write_audio(paths.home, "mp3").read_bytes())
+        return "Песня.mp3"
+
+    engine = Choir()
+    yield TestClient(create_app(paths, engine=engine, fetch=fetch, web_dist=web), base_url="http://127.0.0.1:8765"), engine
+    engine.go.set()
+
+
+def until(api, job, *states):
+    for _ in range(300):
+        j = api.get(f"/api/jobs/{job['id']}").json()
+        if j["status"] in states:
+            return j
+        time.sleep(0.01)
+    raise AssertionError(f"задание {j['status']}, а ждали {states}")
+
+
+def test_songs_wait_their_turn_and_do_not_spoil_each_other(choir, tmp_path):
+    """Модель берёт больше гигабайта памяти, поэтому песни слушаются по одной. Ошибка или отмена одной остальных не касается."""
+    api, engine = choir
+    a = upload(api, tmp_path)
+    ru, en, kk, auto = [api.post("/api/transcribe", json={"audio": a["id"], "language": x}).json() for x in ("ru", "en", "kk", "auto")]
+    until(api, ru, "running")
+    assert [api.get(f"/api/jobs/{j['id']}").json()["status"] for j in (en, kk, auto)] == ["queued"] * 3
+    api.delete(f"/api/jobs/{en['id']}")
+    assert until(api, en, "cancelled")
+    engine.go.set()
+    assert wait(api, ru)["result"]["words"][0]["w"] == "ru"
+    assert "минусовка" in wait(api, kk)["error"]
+    assert wait(api, auto)["status"] == "done"
+    assert engine.most == 1 and engine.order == ["ru", "kk", "auto"]
+
+
+def test_song_that_is_being_heard_can_be_stopped_and_the_next_one_begins(choir, tmp_path):
+    api, engine = choir
+    a = upload(api, tmp_path)
+    first, second = [api.post("/api/transcribe", json={"audio": a["id"], "language": x}).json() for x in ("ru", "en")]
+    until(api, first, "running")
+    api.delete(f"/api/jobs/{first['id']}")
+    assert until(api, first, "cancelled") and until(api, second, "running")
+    assert api.get("/api/status").json()["busy"] is True
+
+
+def test_link_is_downloaded_while_another_song_is_being_heard(choir, tmp_path):
+    """Песню слушают минуту, файл качается секунды. Раньше ссылка ждала, пока дослушают всю очередь."""
+    api, _ = choir
+    heard = api.post("/api/transcribe", json={"audio": upload(api, tmp_path)["id"], "language": "ru"}).json()
+    until(api, heard, "running")
+    got = until(api, api.post("/api/audio/link", json={"url": "https://site.example/a.mp3"}).json(), "done")
+    assert got["result"]["name"] == "Песня.mp3"
+    assert api.get(f"/api/jobs/{heard['id']}").json()["status"] == "running"
+
+
+def test_result_is_kept_for_the_page_that_was_closed(choir, tmp_path):
+    """Вкладку закрыли, а очередь длинная. Раньше результат забывался через час после того, как песню поставили в очередь."""
+    api, engine = choir
+    engine.go.set()
+    first = api.post("/api/transcribe", json={"audio": upload(api, tmp_path)["id"], "language": "ru"}).json()
+    wait(api, first)
+    jobs = api.app.state.jobs
+    jobs._jobs[first["id"]]["created"] -= 5 * 3600  # стояла в очереди пять часов и только что закончилась
+    wait(api, api.post("/api/transcribe", json={"audio": upload(api, tmp_path)["id"], "language": "en"}).json())
+    assert api.get(f"/api/jobs/{first['id']}").json()["result"]["words"]
+    jobs._jobs[first["id"]]["finished"] -= 3 * 86400
+    wait(api, api.post("/api/transcribe", json={"audio": upload(api, tmp_path)["id"], "language": "en"}).json())
+    assert api.get(f"/api/jobs/{first['id']}").status_code == 404
+
+
+def test_heard_words_outlive_the_program(choir, paths, web, tmp_path):
+    """Песни дослушались, когда страницу уже закрыли, а потом закрыли и программу. Слушать всё заново человек не должен."""
+    api, engine = choir
+    engine.go.set()
+    song = upload(api, tmp_path)
+    assert api.get(f"/api/audio/{song['id']}/heard").status_code == 404
+    wait(api, api.post("/api/transcribe", json={"audio": song["id"], "language": "en", "separate": True}).json())
+    later = TestClient(create_app(paths, engine=FakeEngine(), web_dist=web), base_url="http://127.0.0.1:8765")
+    heard = later.get(f"/api/audio/{song['id']}/heard").json()
+    assert (heard["language"], heard["separate"], heard["words"][0]["w"]) == ("en", True, "en")
+    assert later.get("/api/audio/../heard").status_code == 404
+
+
+def test_heard_words_reach_the_page_even_when_they_cannot_be_kept(choir, tmp_path, monkeypatch):
+    api, engine = choir
+    engine.go.set()
+    song = upload(api, tmp_path)
+    monkeypatch.setattr("skala.media.write_atomic", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+    done = wait(api, api.post("/api/transcribe", json={"audio": song["id"], "language": "ru"}).json())
+    assert done["status"] == "done" and done["result"]["words"]
 
 
 def test_unknown_audio_and_jobs(api):
