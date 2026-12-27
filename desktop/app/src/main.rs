@@ -325,7 +325,7 @@ fn fail(app: &AppHandle, t: &Trouble) {
     shell.give_up_trial(&title.to_lowercase());
     let actions: Actions = match t {
         // Сама SkalaSlides открылась, иначе не было бы и окна: в ней человек увидит ту папку, которая не открывается.
-        Trouble::Folder(_) => &[("retry", "Попробовать снова"), ("folder", "Показать в Проводнике"), ("quit", "Закрыть")],
+        Trouble::Folder(_) => &[("retry", "Попробовать снова"), ("folder", "Показать папку"), ("quit", "Закрыть")],
         _ => &[("retry", "Попробовать снова"), ("log", "Открыть журнал"), ("quit", "Закрыть")],
     };
     shell.say(title, &text, actions);
