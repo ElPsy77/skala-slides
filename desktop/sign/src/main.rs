@@ -52,8 +52,10 @@ fn accepted(signature: String, data: &[u8], keys: &Keys) -> Result<String> {
 
 /// Новый выпуск встаёт первым, прежние остаются: старые версии не исчезают из истории.
 fn add(mut feed: Feed, release: Release) -> Result<Feed> {
-    if feed.find(&release.version).is_some() {
-        return Err(format!("версия {} уже выпущена, выпускать её второй раз нельзя", release.version).into());
+    match feed.find(&release.version) {
+        Some(same) if same.sha256 == release.sha256 => return Ok(feed), // этот самый архив: выпуск повторяют после сбоя
+        Some(_) => return Err(format!("версия {} уже выпущена, выпускать её второй раз нельзя", release.version).into()),
+        None => {}
     }
     feed.number += 1;
     feed.releases.insert(0, release);
@@ -147,6 +149,14 @@ mod tests {
     #[test]
     fn one_version_is_never_released_twice() {
         let feed = add(Feed::default(), release("1.2.0")).unwrap();
-        assert!(add(feed, release("1.2.0")).is_err());
+        let another = Release { sha256: "1".into(), ..release("1.2.0") };
+        assert!(add(feed, another).is_err());
+    }
+
+    /// Список не загрузился на GitHub, и выпуск повторяют: архив тот же, и он уже внесён.
+    #[test]
+    fn second_try_with_the_same_archive_changes_nothing() {
+        let feed = add(Feed::default(), release("1.2.0")).unwrap();
+        assert_eq!(add(feed.clone(), Release { date: "2026-12-28".into(), ..release("1.2.0") }).unwrap(), feed);
     }
 }
