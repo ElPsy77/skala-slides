@@ -45,11 +45,18 @@ export function Switching({ version, updates, look, onEnd }: { version: string; 
   const { phase } = updates;
   const [going, setGoing] = useState(false);
   const asked = useRef(false);
+  const ask = () => void desktop!.get(version).then(look);
   useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
-    void desktop!.get(version).then(look);
-  }, []);
+    if (!asked.current) {
+      asked.current = true;
+      ask();
+      return;
+    }
+    // Окно делает одно дело за раз. Искало новую версию или останавливало прежнюю загрузку: просьба пропала, повторяем.
+    if (phase.kind !== "idle") return;
+    const again = setTimeout(ask, 300);
+    return () => clearTimeout(again);
+  }, [phase]);
   useEffect(() => {
     if (phase.kind !== "ready" || phase.version !== version || going) return;
     setGoing(true);
@@ -68,7 +75,7 @@ export function Switching({ version, updates, look, onEnd }: { version: string; 
     return (
       <>
         <p className="warn" role="alert">{phase.text}</p>
-        <div className="row"><Button onClick={() => { void desktop!.stop().then(look); onEnd(); }}>Закрыть</Button><Button kind="primary" onClick={() => void desktop!.get(version).then(look)}>Попробовать снова</Button></div>
+        <div className="row"><Button onClick={() => { void desktop!.stop().then(look); onEnd(); }}>Закрыть</Button><Button kind="primary" onClick={ask}>Попробовать снова</Button></div>
       </>
     );
   }

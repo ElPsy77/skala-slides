@@ -128,6 +128,18 @@ test("обновление: скачать, дождаться проверки,
   expect(asked("updates_get")).toEqual([{ version: "1.3.0" }]);
 });
 
+test.each([
+  ["сама ищет новую версию", { kind: "looking" }],
+  ["останавливает прежнюю загрузку", { kind: "getting", version: "1.3.0", done: 5, total: 9, checking: false }],
+])("«Обновить сейчас», нажатое, пока программа %s, не пропадает", async (_, busy) => {
+  await show(<Home />);
+  answers.updates = { ...LIST, phase: busy }; // окно занято и просьбу пропустит
+  await press("Обновить сейчас");
+  expect(asked("updates_get")).toHaveLength(1);
+  answers.updates = LIST; // освободилось
+  await vi.waitFor(() => expect(asked("updates_get")).toHaveLength(2), 2000);
+});
+
 test("новая версия узнаёт, сколько презентаций было видно: если увидит меньше, прежняя вернётся", async () => {
   api.projects = async () => [{ id: "a", title: "Одна", songs: [], slideCount: 0, cover: null, createdAt: "", updatedAt: "" }];
   await show(<Home />);
