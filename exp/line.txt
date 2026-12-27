@@ -1,1 +1,0 @@
-$t="$env:TEMP\skala.txt"; [IO.File]::WriteAllText($t,"skala"); npx.cmd --yes "@tauri-apps/cli@2" signer sign -f "$env:USERPROFILE\skala-key\skala.key" $t; if($LASTEXITCODE -eq 0){Get-Content "$t.sig" -Raw | Set-Clipboard; "Готово. Вернитесь в чат, нажмите Ctrl+V и отправьте"}else{"Не получилось: пароль не подошёл. Вставьте команду ещё раз"}

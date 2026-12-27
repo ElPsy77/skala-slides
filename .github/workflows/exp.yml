@@ -5,16 +5,21 @@ on:
 permissions:
   contents: read
 jobs:
-  line:
-    name: Команда для ключа
+  fonts:
+    name: Шрифты
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: PowerShell 7
-        shell: pwsh
-        run: ./exp/oneline.ps1
-      - name: Windows PowerShell 5.1
-        if: always()
-        shell: powershell
-        run: Invoke-Expression ([IO.File]::ReadAllText("$PWD\exp\oneline.ps1", [Text.Encoding]::UTF8).Replace('$PSScriptRoot', "$PWD\exp"))
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: |
+          pip install -q --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt
+      - run: python exp/fonts_time.py
