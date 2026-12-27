@@ -1,76 +1,20 @@
 name: Опыты
-
-# Выпуск вхолостую: те же шаги, что в задании «Подписать и выпустить», но с пробным ключом и без публикации.
-# Ветка для проб, в desktop и main не попадёт. Права только на чтение: создать выпуск отсюда нельзя.
 on:
   push:
     branches: ["claude/**"]
-
 permissions:
   contents: read
-  actions: read
-
 jobs:
-  dry:
-    name: Выпуск вхолостую
+  line:
+    name: Команда для ключа
     runs-on: windows-latest
-    timeout-minutes: 25
-    env:
-      SKALA_OUT: ${{ github.workspace }}\out
-      PYTHONUTF8: "1"
-      VERSION: 1.2.0-beta.12
-      SKALA_SIGN_PASSWORD: проба
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          run-id: "52008977379"
-          github-token: ${{ github.token }}
-          name: version
-          path: out/versions/1.2.0-beta.12
-      - name: Пробный ключ вместо настоящего
-        run: |
-          npx --yes "@tauri-apps/cli@2" signer generate --ci -p "$SKALA_SIGN_PASSWORD" -w "$RUNNER_TEMP/k/a.key" > /dev/null
-          cat "$RUNNER_TEMP/k/a.key.pub" >> desktop/updates.pub
-      - name: Тот же номер, что у сборки
-        run: test "$(GITHUB_RUN_NUMBER=12 python desktop/release.py number beta)" = "$VERSION"
-      - name: Инструмент подписи
-        working-directory: desktop
-        run: cargo build --release --locked -p skala-sign --target-dir ../out/sign
-      - name: Подписать список файлов
-        run: SKALA_SIGN_KEY="$(cat "$RUNNER_TEMP/k/a.key")" out/sign/release/skala-sign file "out/versions/$VERSION/files.json"
-      - name: Архив для обновления и установщик
-        run: |
-          python desktop/get_nsis.py
-          python desktop/build.py archive setup
-          python desktop/check_setup.py out/Skala-Setup-x64.exe
-          python desktop/release.py notes > notes.md
-          python desktop/release.py card "out/Skala-$VERSION-x64.zip" card.json
-          (cd out && sha256sum Skala-Setup-x64.exe "Skala-$VERSION-x64.zip" > SHA256SUMS.txt)
-      - name: Список версий, первый и второй выпуск
-        run: |
-          mkdir -p feed/old feed/new
-          export SKALA_SIGN_KEY="$(cat "$RUNNER_TEMP/k/a.key")"
-          out/sign/release/skala-sign feed "" card.json feed/new/versions.json
-          cp feed/new/versions.json feed/old/versions.json
-          sed 's/"1.2.0-beta.12", "channel": "beta"/"1.2.0", "channel": "stable"/' card.json > card2.json
-          out/sign/release/skala-sign feed feed/old/versions.json card2.json feed/new/versions.json
-          if out/sign/release/skala-sign feed feed/new/versions.json card2.json feed/again.json; then echo "ОТВЕТ: ПЛОХО, одна версия вышла дважды"; else echo "ОТВЕТ: вторую такую же версию выпустить нельзя"; fi
-          rm -rf "$RUNNER_TEMP/k"
-      - name: Что получилось
-        run: |
-          echo "ОТВЕТ: описание выпуска:"; head -n 8 notes.md | cut -c1-150
-          echo "ОТВЕТ: суммы:"; cat out/SHA256SUMS.txt
-          python - <<'PY'
-          import json
-          card = json.load(open("card.json", encoding="utf-8")); print("ОТВЕТ: карточка:", {k: v for k, v in card.items() if k != "notes"})
-          feed = json.loads(json.load(open("feed/new/versions.json", encoding="utf-8"))["list"]); print("ОТВЕТ: список номер", feed["number"], [(r["version"], r["channel"]) for r in feed["releases"]])
-          PY
+      - name: PowerShell 7
+        shell: pwsh
+        run: ./exp/oneline.ps1
+      - name: Windows PowerShell 5.1
+        if: always()
+        shell: powershell
+        run: Invoke-Expression ([IO.File]::ReadAllText("$PWD\exp\oneline.ps1", [Text.Encoding]::UTF8).Replace('$PSScriptRoot', "$PWD\exp"))
