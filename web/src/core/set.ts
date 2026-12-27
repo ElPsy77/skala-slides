@@ -4,10 +4,10 @@
 
 import { compare } from "./check";
 import { isLanguage, type Language } from "./languages";
-import { parseLyrics } from "./lyrics";
+import { draftToText, parseLyrics } from "./lyrics";
 import { titleFromFile } from "./names";
 import { readAudio, readWords, uid } from "./project";
-import { applyReview, doubts, readReview, type Review, reviewFromDraft, timeline } from "./review";
+import { applyReview, doubts, readReview, type Review, reviewFromDraft, reviewToDraft, timeline } from "./review";
 import { draftFromWords } from "./song";
 import { normalize } from "./text";
 import type { Project, SongAudio, Word } from "./types";
@@ -46,11 +46,15 @@ export const fromText = (text: string, { file = "" } = {}): SetItem => ({ id: ui
 export function stepOf(x: SetItem): Step {
   if (x.copying) return "copy";
   if (x.job) return "listen";
-  if (x.audio && !x.words) return "wait";
+  // Запись не далась, а текст есть: слайды из него сделать можно.
+  if (x.audio && !x.words && !(x.problem && x.text?.trim())) return "wait";
   return x.words || x.review || x.text?.trim() ? "ready" : "empty";
 }
 
 export const titleOf = (x: SetItem): string => x.title.trim() || (x.text && parseLyrics(x.text).title) || titleFromFile(x.textFile ?? "") || titleFromFile(x.audio?.name ?? "");
+
+/** Текст песни вместе с правками, которые человек сделал на проверке. */
+export const textOf = (x: SetItem): string => (x.text !== undefined && x.review ? draftToText(reviewToDraft(x.review)) : (x.text ?? ""));
 
 const made = new WeakMap<SetItem, Review>();
 /** Черновик проверки. Есть готовый текст: на слайды пойдёт он, а услышанное нужно только для сверки. null: песню ещё не слушали. */
@@ -108,6 +112,22 @@ export function twins(items: SetItem[]): { audio: string; text: string }[] {
 
 const get = (items: SetItem[], id: string) => items.find((x) => x.id === id);
 
+/** Программа дослушала запись. Текст человека остаётся со всеми правками и решениями: новые слова нужны только для сверки. */
+export function heard(x: SetItem, words: Word[]): void {
+  x.words = words;
+  delete x.job;
+  delete x.problem;
+  delete x.checked;
+  if (x.review && (x.review.song || x.text?.trim())) x.review = withRecord(x.review, x);
+  else delete x.review;
+}
+
+/** Правки человека идут за его текстом, к какой бы записи тот ни относился. */
+const withRecord = (r: Review, x: Pick<SetItem, "audio" | "words">): Review => {
+  const { audio: _audio, words: _words, ...text } = r;
+  return { ...text, ...(x.audio && { audio: x.audio }), ...(x.words && { words: x.words }), given: true };
+};
+
 /** Источник сменился: проверять нужно заново. Услышанные слова остаются, второй раз слушать запись незачем. */
 function afresh(x: SetItem): void {
   delete x.review;
@@ -119,11 +139,14 @@ function afresh(x: SetItem): void {
 export function join(items: SetItem[], audio: string, text: string): void {
   const [a, t] = [get(items, audio), get(items, text)];
   if (!a || !t || a === t || t.text === undefined) return;
-  const was = { text: a.text, textFile: a.textFile };
+  const was = { text: a.text, textFile: a.textFile, review: a.review };
+  const { review } = t;
   giveText(a, t.text, t.textFile);
+  if (review) a.review = withRecord(review, a);
   a.title ||= t.title;
   if (was.text !== undefined) {
     giveText(t, was.text, was.textFile);
+    if (was.review) t.review = withRecord(was.review, t);
     t.title = "";
   } else remove(items, text);
 }
@@ -139,7 +162,9 @@ export function giveText(x: SetItem, text: string, file?: string): void {
 export function split(items: SetItem[], id: string): void {
   const a = get(items, id);
   if (!a?.audio || a.text === undefined) return;
-  items.splice(items.indexOf(a) + 1, 0, fromText(a.text, { ...(a.textFile && { file: a.textFile }) }));
+  const t = fromText(a.text, { ...(a.textFile && { file: a.textFile }) });
+  if (a.review) t.review = withRecord(a.review, t);
+  items.splice(items.indexOf(a) + 1, 0, t);
   delete a.text;
   delete a.textFile;
   afresh(a);

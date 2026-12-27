@@ -74,6 +74,11 @@ const recognise = async (language = "ru") => {
   await act(async () => box.querySelector<HTMLInputElement>(`input[name="language"][value="${language}"]`)!.click());
   await press(/^Распознать/);
 };
+const choose = (...files: File[]) => act(async () => {
+  const input = box.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+});
 const project = () => useEditor.getState().project!;
 const lines = () => flatten(project()).flatMap((s) => (s.type === "lyrics" ? s.lines : []));
 /** Строки таблицы сверки: «текст | запись». */
@@ -238,6 +243,38 @@ describe("запись и готовый текст", () => {
     await press("Взять слова из записи");
     expect(box.querySelector(".compare")).toBeNull();
     expect([...box.querySelectorAll<HTMLTextAreaElement>(".sheet textarea")].map((t) => t.value).join("\n")).toContain("Дом мой не здесь");
+  });
+
+  test("слова взяли из записи: свой текст не пропал, он остался в наборе отдельной песней", async () => {
+    await ready("ветер по полю листья несёт [1] завтра дорога нас позовёт [1] дом мой не здесь и не вдали [1] там где горит огонь");
+    await press("Взять слова из записи");
+    await press("Назад");
+    expect(rows()).toHaveLength(2);
+    expect(rows()[1]!.textContent).toMatch(/Готовый текст, 7\sстрок/);
+  });
+  test("запись прикладывают прямо с проверки текста, и правки в нём остаются", async () => {
+    songs[idOf("запись.mp3")] = SUNG.replaceAll("стороне", "стране");
+    await open({ files: [file("Песня.txt", TEXT)] });
+    await write(box.querySelector(".sheet textarea")!, "Утро встаёт над тихой горой\nСвет разливается тихо вдаль");
+    await press("Сверить с записью");
+    await choose(file("запись.mp3"));
+    await recognise();
+    expect(table()).toEqual(["Утро встаёт над тихой горой | утро встаёт над спящей горой", "Ты на моей стороне всегда | Ты на моей стране всегда"]);
+  });
+  test("готовый текст прикладывают прямо с проверки услышанного", async () => {
+    await open({ files: [file("а.mp3")] });
+    await recognise();
+    expect(box.querySelector(".compare, .agreed")).toBeNull();
+    await press("Сверить с готовым текстом");
+    await write(box.querySelector("dialog textarea")!, TEXT);
+    await press("Готово");
+    expect(text()).toContain("Всё сверено");
+  });
+  test("голос в записи не нашёлся, а текст есть: слайды делаются из текста", async () => {
+    await ready("!Голос в записи не найден. Возможно, это минусовка.");
+    expect(text()).toContain("Голос в записи не найден");
+    await press("Создать слайды");
+    expect(lines()).toContain("Ты на моей стороне всегда");
   });
 
   test("файлы с одинаковыми именами сами не соединяются: программа спрашивает", async () => {

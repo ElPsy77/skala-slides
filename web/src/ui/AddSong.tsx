@@ -5,7 +5,7 @@ import { type DragEvent, useCallback, useEffect, useRef, useState } from "react"
 import { languageNote } from "../core/languages";
 import { uid } from "../core/project";
 import { applyReview, type Review, reviewFromSong } from "../core/review";
-import { addAll, fromText, giveText, join, leftIn, remove, reviewOf, type SetItem, stepOf } from "../core/set";
+import { addAll, fromText, giveText, join, leftIn, remove, reviewOf, type SetItem, split, stepOf, textOf } from "../core/set";
 import { api, type Status } from "../state/api";
 import { deckOf, useEditor } from "../state/editor";
 import { AUDIO_ACCEPT, TEXT_ACCEPT } from "../state/files";
@@ -142,6 +142,19 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     finish(made, updated);
   };
 
+  /** Записи набора, к которым ещё не приложили текст. */
+  const loose = (id: string) => items.filter((x) => x.id !== id && x.audio && x.text === undefined && !x.review?.song);
+  const record = (id: string) => (loose(id).length ? setWindow({ what: "record", id }) : pick(id, AUDIO_ACCEPT));
+  const chosen = (files: File[]) => {
+    const to = target.current;
+    target.current = undefined;
+    if (!files.length) return;
+    setOpened(null);
+    void add(set.addFiles(files, to));
+  };
+  const chooser = <input ref={picker} type="file" hidden multiple accept={`${AUDIO_ACCEPT},${TEXT_ACCEPT}`} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; chosen(files); }} />;
+  const windows = window_?.what === "text" ? textWindow(window_.id) : window_?.what === "record" ? recordWindow(window_.id) : null;
+
   if (own) {
     const done = (r: Review) => {
       const id = useEditor.getState().edit((p) => applyReview(p, r, { open: leftIn(r).open }));
@@ -162,8 +175,9 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
       else setOpened(null);
     };
     const canListen = x?.audio && status?.asr?.ready;
+    // Свой текст при этом не пропадает: он остаётся в наборе отдельной песней.
     const words = () => {
-      set.change((d) => { const i = d.find((y) => y.id === opened.id); if (i) { delete i.text; delete i.textFile; delete i.review; } });
+      set.change((d) => split(d, opened.id));
       openItem(opened.id);
     };
     return (
@@ -173,8 +187,10 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
           onChange={(r) => set.draft(opened.id, r)} onDone={done} onBack={() => { set.save(); setOpened(null); }}
           {...(canListen && !updating && { onAgain: () => { setOpened(null); setSeparate(!!x.separate); setAsking([opened.id]); } })}
           {...(x?.audio && x.words && !updating && { onWords: words, onText: () => setWindow({ what: "text", id: opened.id }) })}
+          {...(x && !x.audio && !updating && status?.asr?.ready && { onRecord: () => record(opened.id) })}
         />
-        {window_?.what === "text" && textWindow(window_.id)}
+        {chooser}
+        {windows}
       </div>
     );
   }
@@ -188,11 +204,24 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     };
     return (
       <TextDialog
-        name={nameOf(x)} text={x.text ?? ""} free={x.text === undefined ? items.filter((i) => i.id !== id && i.text !== undefined && !i.audio) : []} onClose={() => setWindow(null)}
+        name={nameOf(x)} text={textOf(x)} free={x.text === undefined ? items.filter((i) => i.id !== id && i.text !== undefined && !i.audio) : []} onClose={() => setWindow(null)}
         onPick={(from) => { set.change((d) => join(d, id, from)); after(); }}
-        onSave={(value, file) => { set.change((d) => { const i = d.find((y) => y.id === id); if (i) giveText(i, value, file || undefined); }); after(); }}
+        onSave={(value, file) => { if (value !== textOf(x)) set.change((d) => { const i = d.find((y) => y.id === id); if (i) giveText(i, value, file || undefined); }); after(); }}
       />
     );
+  }
+
+  function recordWindow(id: string) {
+    const x = find(id);
+    if (!x) return null;
+    // Песней становится запись, а текст со всеми правками переходит к ней.
+    const attach = (from: string) => {
+      set.change((d) => join(d, from, id));
+      setWindow(null);
+      if (opened) openItem(from);
+      if (stepOf(find(from)!) !== "ready") setOpened(null);
+    };
+    return <RecordDialog name={nameOf(x)} free={loose(id)} onClose={() => setWindow(null)} onPick={attach} onFile={() => { setWindow(null); pick(id, AUDIO_ACCEPT); }} />;
   }
 
   const ready = status?.asr?.ready;
@@ -212,11 +241,6 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     const files = [...e.dataTransfer.files];
     if (files.length) void add(set.addFiles(files));
   };
-  const chosen = (files: File[]) => {
-    const to = target.current;
-    target.current = undefined;
-    if (files.length) void add(set.addFiles(files, to));
-  };
   const work = items.length === 1 && busy.length === 1 ? { x: only!, live: live[only!.id] } : null;
   const unchecked = good.filter((x) => !x.checked).length;
   /** Главная кнопка на экране одна: сначала распознать всё, что ещё не слушали, потом создать слайды. */
@@ -228,7 +252,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
         <IconButton label="Закрыть" onClick={onClose}><ArrowLeft size={18} /></IconButton>
         <h2 className="grow">{items.length > 1 ? "Новые песни" : "Новая песня"}</h2>
       </header>
-      <input ref={picker} type="file" hidden multiple accept={`${AUDIO_ACCEPT},${TEXT_ACCEPT}`} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; chosen(files); }} />
+      {chooser}
       {work ? (
         <div className="work">
           <AudioLines size={36} strokeWidth={1.5} />
@@ -247,7 +271,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
               <SongSet
                 rules={project} canSeparate={!!status?.asr?.canSeparate} onCheck={openItem} onText={(id) => setWindow({ what: "text", id })}
                 onSeparate={(id) => { setSeparate(true); setAsking([id]); }}
-                onRecord={(id) => (items.some((x) => x.id !== id && x.audio && x.text === undefined && !x.review?.song) ? setWindow({ what: "record", id }) : pick(id, AUDIO_ACCEPT))}
+                onRecord={record}
               />
               {status && <ModelNotice status={status} onReady={look}>Песни из готового текста можно делать уже сейчас.</ModelNotice>}
               <div className="more">
@@ -295,14 +319,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
           onBack={() => setAsking(nothing)} onOther={() => { const [id] = asking; setAsking(nothing); pick(id, AUDIO_ACCEPT); }} onStart={listen}
         />
       )}
-      {window_?.what === "text" && textWindow(window_.id)}
-      {window_?.what === "record" && find(window_.id) && (
-        <RecordDialog
-          name={nameOf(find(window_.id)!)} free={items.filter((x) => x.id !== window_.id && x.audio && x.text === undefined && !x.review?.song)} onClose={() => setWindow(null)}
-          onPick={(from) => { const { id } = window_; set.change((d) => join(d, from, id)); setWindow(null); }}
-          onFile={() => { const { id } = window_; setWindow(null); pick(id, AUDIO_ACCEPT); }}
-        />
-      )}
+      {windows}
       {window_?.what === "paste" && <Dialog title="Вставить текст" onClose={() => setWindow(null)}><PasteText text={text} onChange={setText} onAdd={addTexts} /></Dialog>}
       {window_?.what === "link" && <Dialog title="Запись по ссылке" onClose={() => setWindow(null)}><LinkForm disabled={ready === false} onLink={(url) => { setWindow(null); void add(set.addLink(url)); }} /></Dialog>}
     </div>

@@ -1,7 +1,7 @@
 /** Слайды готовой презентации PPTX обратно в песни: заставки делят песни, заметки называют части. */
 
 import { readLabel } from "./lyrics";
-import { newProject, pages, uid } from "./project";
+import { newProject, pages, songTitle, uid } from "./project";
 import { findStructure } from "./structure";
 import { normalize } from "./text";
 import type { Part, PartKind, Project, Song } from "./types";
@@ -10,6 +10,8 @@ export interface ReadSlide {
   lines: string[];
   notes: string;
   section: string;
+  /** Который это раздел по счёту: у двух песен подряд бывает одно название. */
+  group?: number;
   hidden: boolean;
 }
 
@@ -80,16 +82,30 @@ function songOf(slides: ReadSlide[], rules: Pick<Project, "linesPerSlide" | "max
 export function projectFromSlides(title: string, all: ReadSlide[]): Project {
   const p = newProject(title);
   const slides = all.filter((s) => !s.hidden);
-  const blank = (s: ReadSlide | undefined) => !!s && !s.lines.some((l) => l.trim());
+  // Пустой слайд с названием части в заметке это проигрыш внутри песни, а без заметки: заставка между песнями.
+  const blank = (s: ReadSlide | undefined) => !!s && !s.lines.some((l) => l.trim()) && !s.notes.trim();
   const songs: ReadSlide[][] = [];
   slides.forEach((s, i) => {
     if (blank(s)) return;
     const before = slides[i - 1];
-    if (!before || blank(before) || before.section !== s.section) songs.push([]);
+    if (!before || blank(before) || before.section !== s.section || before.group !== s.group) songs.push([]);
     songs[songs.length - 1]!.push(s);
   });
   p.songs = songs.map((x) => songOf(x, p));
   const inside = slides.slice(slides.findIndex((s) => !blank(s)), slides.findLastIndex((s) => !blank(s)));
   p.logo = { start: blank(slides[0]), between: inside.some(blank), end: slides.length > 1 && blank(slides[slides.length - 1]) };
   return p;
+}
+
+/** Файл наш, но его правили в PowerPoint. Слова взяты со слайдов, а вид остаётся прежним, в том числе у отдельных песен. */
+export function keepLook(p: Project, own: Project): void {
+  Object.assign(p, { title: own.title, style: own.style, transition: own.transition });
+  const left = [...own.songs];
+  for (const song of p.songs) {
+    const at = left.findIndex((x) => songTitle(x) === song.title); // раздел назван так, как называлась песня
+    if (at < 0) continue;
+    const [was] = left.splice(at, 1);
+    song.title = was!.title;
+    if (was!.style) song.style = was!.style;
+  }
 }

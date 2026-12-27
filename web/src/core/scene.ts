@@ -292,15 +292,14 @@ export function buildScene(s: ShowSlide, p: Project, view: View, measure: Measur
 /** Всё, что нужно серверу для файла PPTX. */
 export function buildDeck(p: Project, measure: Measure) {
   const show = flatten(p);
-  let section = "";
+  let song = "";
   const slides = show.map((s, i) => {
     const { back, front } = buildScene(s, p, FULL_HD, measure);
     // Заставка перед песней открывает её раздел, последняя остаётся в разделе последней песни.
     const own = s.type === "lyrics" ? s : show.slice(i).find((x) => x.type === "lyrics");
-    const title = own?.songTitle ?? section;
-    const starts = title !== section;
-    section = title;
-    return { back, front, notes: s.type === "lyrics" ? s.note : "", ...(starts && { section: title }) };
+    const starts = !!own && own.songId !== song; // сверяем песню, а не название: оно у двух песен бывает одно
+    if (own) song = own.songId;
+    return { back, front, notes: s.type === "lyrics" ? s.note : "", ...(starts && { section: own.songTitle }) };
   });
   const text = p.songs.flatMap((x) => x.parts.flatMap((q) => q.slides.flatMap((s) => s.lines))).join(" ");
   const language = hasKazakh(text) ? "kk-KZ" : "ru-RU";

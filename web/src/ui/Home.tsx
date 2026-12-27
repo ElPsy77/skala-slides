@@ -1,7 +1,7 @@
 import { AudioLines, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Power, RefreshCw, Settings, Smartphone, Trash2 } from "lucide-react";
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { coverScene } from "../core/cover";
-import { projectFromSlides } from "../core/fromSlides";
+import { keepLook, projectFromSlides } from "../core/fromSlides";
 import { freeTitle } from "../core/names";
 import { newProject, readProject } from "../core/project";
 import type { Project } from "../core/types";
@@ -42,8 +42,7 @@ export async function importDeck(file: File): Promise<Project> {
   const p = projectFromSlides(got.title || file.name.replace(/\.[^.]+$/, ""), got.slides);
   if (got.project) {
     // Файл наш, но текст в нём меняли в PowerPoint: слова берём со слайдов, вид — из проекта.
-    const own = readProject(got.project);
-    Object.assign(p, { style: own.style, transition: own.transition, title: own.title });
+    keepLook(p, readProject(got.project));
     toast("Файл меняли в PowerPoint: текст взят со слайдов, оформление прежнее.");
   }
   return p;

@@ -169,3 +169,13 @@ test("в файле PPTX логотип открывает раздел свое
   p.logo = { start: false, between: false, end: false };
   expect(buildDeck(p, measure).slides.map((s) => s.section)).toEqual(["Первая", "Вторая"]);
 });
+
+test("две песни с одним названием подряд остаются в PPTX двумя разделами", () => {
+  const p = make("Раз", (x) => {
+    x.songs[0]!.title = "Первая";
+    x.songs.push({ ...songFromDraft(parseLyrics("Два"), x), title: "Первая" }, { ...songFromDraft(parseLyrics("Три"), x), title: "Первая" });
+  });
+  expect(buildDeck(p, measure).slides.map((s) => s.section)).toEqual(["Первая", undefined, "Первая", undefined, "Первая", undefined, undefined]);
+  p.logo = { start: false, between: false, end: false };
+  expect(buildDeck(p, measure).slides.map((s) => s.section)).toEqual(["Первая", "Первая", "Первая"]);
+});

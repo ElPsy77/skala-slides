@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowUp, AudioLines, Check, FileText, MoreHorizontal, Pencil, Trash2, Unlink2, X } from "lucide-react";
 import { useState } from "react";
 import { parseLyrics, splitSongs } from "../core/lyrics";
-import { fromText, join, move, type SetItem, split, stepOf, titleOf, toCheck, twins } from "../core/set";
+import { fromText, join, move, type SetItem, split, stepOf, textOf, titleOf, toCheck, twins } from "../core/set";
 import type { Project } from "../core/types";
 import { type Live, useSet } from "../state/set";
 import { Button, Menu, type MenuItem } from "./bits";
@@ -15,7 +15,7 @@ const linesIn = (text: string) => parseLyrics(text).parts.reduce((n, p) => n + p
 /** Название или хотя бы первая строка. */
 export const nameOf = (x: SetItem) => titleOf(x) || x.review?.title || (x.text ? parseLyrics(x.text).parts[0]?.lines[0] : "") || x.copying || "Песня без названия";
 
-export const several = (x: SetItem) => (x.text && !x.whole && !x.audio ? splitSongs(x.text) : []);
+export const several = (x: SetItem) => (x.text && !x.whole && !x.audio && !x.review ? splitSongs(x.text) : []);
 
 function State({ x, live, rules }: { x: SetItem; live: Live | undefined; rules: Project }) {
   const step = stepOf(x);
@@ -79,7 +79,7 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
           {own
             ? <span className="source"><FileText size={15} />Текст из презентации</span>
             : x.text !== undefined
-              ? <span className="source"><FileText size={15} />Готовый текст, {plural(linesIn(x.text), "строка", "строки", "строк")}</span>
+              ? <span className="source"><FileText size={15} />Готовый текст, {plural(linesIn(textOf(x)), "строка", "строки", "строк")}</span>
               : <Button kind="quiet" disabled={busy} onClick={() => onText(x.id)}><FileText size={15} />Добавить текст</Button>}
         </div>
         {x.problem && (

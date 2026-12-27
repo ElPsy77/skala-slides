@@ -1,5 +1,5 @@
 import { type Draft, produce } from "immer";
-import { ArrowLeft, AudioLines, Check, ChevronDown, Combine, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
+import { ArrowLeft, AudioLines, Check, ChevronDown, Combine, FileText, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compare } from "../core/check";
 import { History } from "../core/history";
@@ -171,8 +171,9 @@ interface ReviewProps {
   onAgain?: () => void;
   /** Приложить запись к песне, у которой есть только текст. */
   onRecord?: () => void;
-  /** Текст не от этой записи: выбрать другой или взять слова из записи. */
+  /** Приложить к записи готовый текст, а если он уже есть, выбрать другой. */
   onText?: () => void;
+  /** Текст не от этой записи: взять слова из неё. */
   onWords?: () => void;
 }
 
@@ -229,6 +230,7 @@ export function ReviewScreen({ start, done, onChange, onDone, onBack, onAgain, o
         {compared && <Segmented<"check" | "text"> label="Что показать" value={mode} onChange={setMode} options={[{ value: "check", label: "Сверка с записью" }, { value: "text", label: "Текст по частям" }]} />}
         <span className="grow" />
         {onRecord && <Button className="again-button" onClick={onRecord} title="Приложить запись и сверить с ней текст"><AudioLines size={16} /><span>Сверить с записью</span></Button>}
+        {onText && !compared && <Button className="again-button" onClick={onText} title="Вставить готовый текст и сверить его с записью"><FileText size={16} /><span>Сверить с готовым текстом</span></Button>}
         {onAgain && <Button className="again-button" onClick={onAgain} title="Распознать запись заново"><RotateCcw size={16} /><span>Распознать заново</span></Button>}
         <Button kind="primary" disabled={!ready} onClick={() => onDone(review)}>{done}</Button>
       </header>

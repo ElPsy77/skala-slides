@@ -1,5 +1,6 @@
 import { produce } from "immer";
 import { describe, expect, test } from "vitest";
+import { compare, keepMine } from "./check";
 import { applyReview } from "./review";
 import * as s from "./set";
 import { flatten, newProject, songTitle } from "./project";
@@ -78,6 +79,56 @@ describe("к какой песне какой текст", () => {
   });
 });
 
+describe("правки человека идут за его текстом", () => {
+  const edited = (): s.SetItem => {
+    const x = s.fromText(A, { file: "слова.txt" });
+    return { ...x, review: produce(s.reviewOf(x, rules)!, (r) => void (r.parts[0]!.text = r.parts[0]!.text.replace("горой", "рекой"))) };
+  };
+  const first = (x: s.SetItem) => s.reviewOf(x, rules)!.parts[0]!.text.split("\n")[0];
+
+  test("к поправленному тексту приложили запись и прослушали её", () => {
+    const [x] = produce([{ ...edited(), audio: audio("а.mp3"), job: "j1" }], (d) => s.heard(d[0]!, voice(SUNG)));
+    expect(first(x!)).toBe("Утро встаёт над рекой");
+    expect(s.toCheck(x!, rules).open).toBe(1);
+    expect(s.reviewOf(x!, rules)).toMatchObject({ given: true, audio: { name: "а.mp3" } });
+    expect(x).not.toHaveProperty("job");
+  });
+  test("запись распознали заново: решённое второй раз не спрашивают", () => {
+    const x = { ...edited(), audio: audio("а.mp3"), words: voice(SUNG) };
+    const again = produce([x], (d) => {
+      s.heard(d[0]!, voice(SUNG));
+      keepMine(d[0]!.review!, compare(d[0]!.review!).parts[0]!.rows[0]!);
+      s.heard(d[0]!, voice(SUNG));
+    });
+    expect(s.toCheck(again[0]!, rules).open).toBe(0);
+  });
+  test("текста не было, запись распознали заново: прежний черновик уступает новым словам", () => {
+    const x: s.SetItem = { ...s.fromAudio(audio("а.mp3")), words: voice("раз два три") };
+    const [y] = produce([{ ...x, review: s.reviewOf(x, rules)! }], (d) => s.heard(d[0]!, voice(SUNG)));
+    expect(first(y!)).toBe("Утро встаёт над горой");
+  });
+  test("поправленный текст приложили к записи, а потом отделили", () => {
+    const rec = { ...s.fromAudio(audio("а.mp3")), words: voice(SUNG) };
+    const joined = produce([rec, edited()], (d) => s.join(d, rec.id, d[1]!.id));
+    expect(first(joined[0]!)).toBe("Утро встаёт над рекой");
+    expect(s.toCheck(joined[0]!, rules).open).toBe(1);
+    const apart = produce(joined, (d) => s.split(d, rec.id));
+    expect(first(apart[1]!)).toBe("Утро встаёт над рекой");
+    expect(s.reviewOf(apart[1]!, rules)).not.toHaveProperty("words");
+    expect(first(apart[0]!)).toBe("Утро встаёт над горой");
+  });
+  test("вместо текста приложили другой: прежний уходит в набор вместе с правками", () => {
+    const rec = { ...edited(), audio: audio("а.mp3"), words: voice(SUNG) };
+    const x = produce([rec, s.fromText("Три\n\nЧетыре")], (d) => s.join(d, rec.id, d[1]!.id));
+    expect(first(x[0]!)).toBe("Три");
+    expect(first(x[1]!)).toBe("Утро встаёт над рекой");
+  });
+  test("«Изменить текст» показывает его с правками", () => {
+    expect(s.textOf(edited())).toContain("1 куплет\nУтро встаёт над рекой\n");
+    expect(s.textOf(s.fromText(A))).toBe(A);
+  });
+});
+
 describe("набор", () => {
   test("порядок, удаление одной песни", () => {
     let x = [s.fromText("Раз"), s.fromText("Два"), s.fromText("Три")];
@@ -91,6 +142,9 @@ describe("набор", () => {
     expect(s.stepOf(a)).toBe("wait");
     expect(s.stepOf({ ...a, job: "j1" })).toBe("listen");
     expect(s.stepOf({ ...a, problem: "Голос в записи не найден." })).toBe("wait");
+    expect(s.stepOf({ ...a, text: A })).toBe("wait");
+    // Голоса в записи нет, но текст-то есть: слайды из него сделать можно.
+    expect(s.stepOf({ ...a, text: A, problem: "Голос в записи не найден." })).toBe("ready");
     expect(s.stepOf({ ...a, words: voice(SUNG) })).toBe("ready");
     expect(s.stepOf(s.fromText(A))).toBe("ready");
     expect(s.stepOf(s.fromText(" "))).toBe("empty");

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { projectFromSlides, type ReadSlide } from "./fromSlides";
-import { flatten } from "./project";
+import { keepLook, projectFromSlides, type ReadSlide } from "./fromSlides";
+import { parseLyrics } from "./lyrics";
+import { flatten, newProject, songFromDraft } from "./project";
 
 const logo: ReadSlide = { lines: [], notes: "", section: "", hidden: false };
 const s = (notes: string, ...lines: string[]): ReadSlide => ({ lines, notes, section: "", hidden: false });
@@ -72,4 +73,38 @@ test("своя подпись в заметке сохраняется", () => {
 test("скрытые слайды не попадают, пустой файл даёт пустую презентацию", () => {
   expect(projectFromSlides("x", [{ ...s("", "Скрыто"), hidden: true }]).songs).toEqual([]);
   expect(projectFromSlides("x", []).songs).toEqual([]);
+});
+
+test("две песни с одним названием подряд не сливаются в одну", () => {
+  const p = projectFromSlides("x", [
+    { ...s("", "Раз"), section: "Песня рассвета", group: 0 },
+    { ...s("", "Два"), section: "Песня рассвета", group: 0 },
+    { ...s("", "Три"), section: "Песня рассвета", group: 1 },
+  ]);
+  expect(p.songs.map((x) => [x.title, flatten({ songs: [x], logo: p.logo }).length])).toEqual([["Песня рассвета", 2], ["Песня рассвета", 1]]);
+});
+
+test("пустой слайд с названием части это проигрыш, а не граница песен", () => {
+  const p = projectFromSlides("x", [logo, s("1 куплет", "Раз"), s("Проигрыш"), s("Припев", "Два"), logo, s("1 куплет", "Три")]);
+  expect(p.songs.length).toBe(2);
+  expect(flatten(p).map((x) => (x.type === "logo" ? "заставка" : x.lines.join()))).toEqual(["заставка", "Раз", "", "Два", "заставка", "Три"]);
+});
+
+test("файл правили в PowerPoint: у каждой песни остаётся своё оформление, даже если песни поменяли местами", () => {
+  const own = newProject("Воскресенье");
+  own.style.size = 60;
+  own.songs = ["Раз", "Два", "Три"].map((text) => songFromDraft(parseLyrics(text), own));
+  own.songs[0]!.title = "Первая";
+  own.songs[1]!.title = "Первая";
+  own.songs[1]!.style = { size: 90 };
+  own.songs[2]!.style = { size: 40 }; // без названия: раздел назван первой строкой
+  const p = projectFromSlides("файл", [
+    { ...s("", "Три"), section: "Три", group: 0 },
+    { ...s("", "Раз, исправлено"), section: "Первая", group: 1 },
+    { ...s("", "Два"), section: "Первая", group: 2 },
+    { ...s("", "Новая"), section: "Добавленная в PowerPoint", group: 3 },
+  ]);
+  keepLook(p, own);
+  expect([p.title, p.style.size]).toEqual(["Воскресенье", 60]);
+  expect(p.songs.map((x) => [x.title, x.style?.size])).toEqual([["", 40], ["Первая", undefined], ["Первая", 90], ["Добавленная в PowerPoint", undefined]]);
 });

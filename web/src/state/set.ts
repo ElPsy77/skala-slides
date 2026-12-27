@@ -8,7 +8,7 @@ import { create } from "zustand";
 import type { Language } from "../core/languages";
 import { uid } from "../core/project";
 import { readReview, type Review } from "../core/review";
-import { fromText, giveText, readSet, remove, type SetItem, stepOf } from "../core/set";
+import { fromText, giveText, heard, readSet, remove, type SetItem, stepOf } from "../core/set";
 import { decodeText } from "../core/text";
 import type { SongAudio, Word } from "../core/types";
 import { api, ApiError, errorText, finish, type Heard, isAbort, type Job } from "./api";
@@ -153,15 +153,7 @@ export const useSet = create<SetState>()((set, get) => {
     const signal = begin(id, { stage: "", progress: 0, queued: true });
     try {
       const words = await hear(id, first, signal);
-      put(id, (x) => {
-        x.words = words;
-        delete x.job;
-        delete x.problem;
-        delete x.checked;
-        // К песне из презентации приложили запись: её текст остаётся, слова нужны только для сверки.
-        if (x.review?.song) Object.assign(x.review, { audio: x.audio, words, given: true });
-        else delete x.review;
-      });
+      put(id, (x) => heard(x, words));
     } catch (e) {
       if (!signal.aborted) put(id, (x) => {
         delete x.job;
