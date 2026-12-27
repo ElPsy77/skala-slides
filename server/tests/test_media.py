@@ -1,7 +1,6 @@
 import io
 import wave
 
-import av.error
 import numpy as np
 import pytest
 
@@ -81,7 +80,7 @@ def test_song_never_makes_the_program_open_other_files(lib, tmp_path):
     other = write_audio(tmp_path / "другая", "mp3", seconds=5)
     trick = f"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nfile:{other}\n#EXT-X-ENDLIST\n".encode()
     a = lib.add(io.BytesIO(trick + write_audio(tmp_path, "mp3").read_bytes()), "Песня.m3u8")
-    with pytest.raises(av.error.FFmpegError):
+    with pytest.raises(MediaError, match="не похож на аудио"):  # и человек узнаёт об этом понятными словами
         decode(lib.source(a["id"]), 16000, "mono")
 
 
