@@ -49,7 +49,7 @@ def test_finished_version_is_released_once():
 
 
 def test_build_gets_the_number_and_nothing_else(tmp_path):
-    """Перед выпуском номер сверяет bash. Windows закончила бы строку знаками \\r\\n, и лишний \\r сорвал бы выпуск на последнем задании."""
+    """Перед выпуском номер сверяет bash. Windows закончила бы строку знаками \\r\\n. Bash на GitHub лишний \\r убирает сам, а другой мог бы и оставить."""
     from skala import __version__
 
     for name in ("desktop/release.py", "server/skala/__init__.py"):

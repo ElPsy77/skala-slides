@@ -67,7 +67,7 @@ def _notes() -> str:
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(newline="\n")  # номер сверяет bash, и лишний \r из Windows остановил бы выпуск
+    sys.stdout.reconfigure(newline="\n")  # номер сверяет bash. Лишний \r из Windows он на GitHub убирает сам, но полагаться на это не будем
     match sys.argv[1:]:
         case ["number", ("stable" | "beta") as channel]:
             version = number(channel, current(), _git("tag", "--list", "v*"), int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
