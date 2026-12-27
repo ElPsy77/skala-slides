@@ -39,6 +39,15 @@ impl Owner {
     }
 }
 
+/// Программа проверит подпись ключом, который в неё вшит. Он от другой пары или его забыли вписать:
+/// такая версия вышла бы, а обновиться с неё уже никто бы не смог.
+fn accepted(signature: String, data: &[u8], keys: &Keys) -> Result<String> {
+    match keys.check(data, &signature) {
+        Ok(()) => Ok(signature),
+        Err(_) => Err("закрытый ключ не подходит к открытому из desktop/updates.pub. Программа с таким выпуском не смогла бы обновляться".into()),
+    }
+}
+
 /// Новый выпуск встаёт первым, прежние остаются: старые версии не исчезают из истории.
 fn add(mut feed: Feed, release: Release) -> Result<Feed> {
     if feed.find(&release.version).is_some() {
@@ -58,7 +67,9 @@ fn seal(feed: &Feed, owner: &Owner) -> Result<String> {
 fn run(args: &[&str]) -> Result<()> {
     match args {
         ["file", path] => {
-            fs::write(format!("{path}.sig"), Owner::from_env()?.sign(&fs::read(path)?, path)?)?;
+            let data = fs::read(path)?;
+            let signature = Owner::from_env()?.sign(&data, path)?;
+            fs::write(format!("{path}.sig"), accepted(signature, &data, &Keys::built_in())?)?;
         }
         ["feed", old, release, new] => {
             // Прежний список обязан быть нашим. Нет его: это первый выпуск.
@@ -109,6 +120,18 @@ mod tests {
         let feed = add(add(Feed::default(), release("1.2.0")).unwrap(), release("1.3.0")).unwrap();
         let opened = Feed::open(&seal(&feed, &owner).unwrap(), &keys).unwrap();
         assert_eq!((opened.number, opened.releases[0].version.to_string(), opened.releases.len()), (2, "1.3.0".into(), 2));
+    }
+
+    #[test]
+    fn signature_that_the_program_would_refuse_stops_the_release() {
+        let (owner, keys) = pair("пароль владельца");
+        let signature = owner.sign(b"files", "files.json").unwrap();
+        assert_eq!(accepted(signature.clone(), b"files", &keys).unwrap(), signature);
+        let (_, others) = pair("пароль от другого ключа");
+        for wrong in [others, Keys::parse("# открытый ключ ещё не вписали")] {
+            let refusal = accepted(signature.clone(), b"files", &wrong).unwrap_err();
+            assert!(refusal.to_string().contains("updates.pub"), "{refusal}");
+        }
     }
 
     #[test]

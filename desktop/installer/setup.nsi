@@ -3,7 +3,11 @@
 ; Передают при сборке: VERSION, NUMBERS (четыре числа), SOURCE (папка версии), OUTFILE.
 
 Unicode true
-SetCompressor /SOLID lzma
+!ifdef QUICK ; для проб: собирается за секунды, но весит больше
+  SetCompressor zlib
+!else
+  SetCompressor /SOLID lzma
+!endif
 RequestExecutionLevel user
 ManifestDPIAware true
 

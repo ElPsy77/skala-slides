@@ -20,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 PLACE = Path.home() / "SkalaSlides" / "build" / "trial"  # не в папке проекта: она бывает в OneDrive. То же место знает lib.mjs
 # Свои папки сборки: программа с пробным ключом не должна попасть в настоящий установщик.
 os.environ |= {"SKALA_OUT": str(PLACE / "out"), "CARGO_TARGET_DIR": str(PLACE / "target"), "SKALA_UPDATE_SOURCE": "http://127.0.0.1:8899"}
+# Пробе не нужны ни самый быстрый код, ни самый маленький установщик: без них сборка на пять минут короче, а ведёт себя программа так же.
+os.environ |= {"CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16"}
 sys.path.insert(0, str(HERE.parent))
 
 import build  # noqa: E402
@@ -100,7 +102,7 @@ if __name__ == "__main__":
     build.server()
     version(owner, NOW, app=NOW)
     build.run(sys.executable, HERE.parent / "get_nsis.py")
-    build.setup()
+    build.setup("/DQUICK")
     shutil.rmtree(SITE, ignore_errors=True)
     version(owner, NEXT, app=NEXT)
     publish(owner)

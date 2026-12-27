@@ -123,10 +123,14 @@ npx --yes "@tauri-apps/cli@2" signer generate -w "$env:USERPROFILE\skala-key\ska
 ```
 
 2. Открытый ключ, файл `skala.key.pub`, вписать отдельной строкой в `desktop/updates.pub`. Он не секретный.
-3. Завести на GitHub место для секретов, доступное только выпуску:
+3. Завести на GitHub место для секретов и открыть его только ветке `main`: из любой другой ключ будет не достать.
 
 ```powershell
-gh api -X PUT repos/ElPsy77/skala-slides/environments/release
+gh api -X PUT repos/ElPsy77/skala-slides/environments/release -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+```
+
+```powershell
+gh api -X POST repos/ElPsy77/skala-slides/environments/release/deployment-branch-policies -f name=main -f type=branch
 ```
 
 4. Положить туда закрытый ключ и пароль. Вторая команда спросит пароль сама:
@@ -146,9 +150,13 @@ gh secret set SKALA_SIGN_PASSWORD --env release --repo ElPsy77/skala-slides
 gh variable set SKALA_RELEASES --body on --repo ElPsy77/skala-slides
 ```
 
+**Ключи не от одной пары** или открытый забыли вписать: выпуск остановится на подписи, и люди ничего не увидят. Иначе с такой версии никто уже не смог бы обновиться.
+
 **Ключ потерян:** установленные программы больше не примут ни одного обновления, людям придётся скачать установщик заново. **Ключ украден:** сразу создать новый и выпустить версию, подписанную старым ключом, в которой в `updates.pub` записаны оба. В следующей версии старый убрать.
 
 ## Как выпустить версию
+
+**Самую первую.** README уже ведёт на установщик из выпуска, а самого выпуска ещё нет, и ссылка не открывается. Поэтому сначала создайте ключ, затем слейте ветку в `main` и сразу выпустите обычную версию.
 
 **Пробную.** Ничего делать не нужно: отправка в `main` запускает «Проверку», а после неё «Программу для Windows». Если менялись только документы, версия не выходит.
 
