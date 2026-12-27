@@ -1,74 +1,76 @@
 name: Опыты
 
-# Разовая проверка патча: ловят ли новые тесты то, ради чего написаны, и понимает ли подпись ключ, созданный по инструкции.
-# Ветка для проб, в desktop и main не попадёт. Ключи пробные: живут во временной папке этой машины и исчезают вместе с ней.
+# Выпуск вхолостую: те же шаги, что в задании «Подписать и выпустить», но с пробным ключом и без публикации.
+# Ветка для проб, в desktop и main не попадёт. Права только на чтение: создать выпуск отсюда нельзя.
 on:
   push:
     branches: ["claude/**"]
 
 permissions:
   contents: read
-
-env:
-  PYTHONUTF8: "1"
+  actions: read
 
 jobs:
-  number:
-    name: Номер версии
+  dry:
+    name: Выпуск вхолостую
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
+    env:
+      SKALA_OUT: ${{ github.workspace }}\out
+      PYTHONUTF8: "1"
+      VERSION: 1.2.0-beta.12
+      SKALA_SIGN_PASSWORD: проба
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -q pytest
-      - name: С правкой и без неё
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: "52008977379"
+          github-token: ${{ github.token }}
+          name: version
+          path: out/versions/1.2.0-beta.12
+      - name: Пробный ключ вместо настоящего
         run: |
-          echo "--- что печатает Python в Windows:"; python -c "print('1.2.0')" | od -c | head -n 1
-          v="$(python -c "print('1.2.0')")"; echo "--- что остаётся в переменной bash:"; printf '%s' "$v" | od -c | head -n 1
-          if [ "$v" = 1.2.0 ]; then echo "ОТВЕТ: bash сам убирает лишний знак, выпуск не сорвался бы"; else echo "ОТВЕТ: лишний знак остаётся, выпуск сорвался бы"; fi
-          (cd server && python -m pytest -q tests/test_release.py)
-          echo "ОТВЕТ: с правкой все тесты выпуска проходят"
-          sed -i '/reconfigure(newline/d' desktop/release.py
-          if (cd server && python -m pytest -q tests/test_release.py -k nothing_else); then echo "ОТВЕТ: ПЛОХО, без правки новый тест тоже проходит"; else echo "ОТВЕТ: без правки новый тест падает, как и должен"; fi
-
-  sign:
-    name: Подпись
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Своя пара, чужая пара, пустой updates.pub
-        run: |
-          k="$RUNNER_TEMP/keys"; mkdir -p "$k"
-          npx --yes "@tauri-apps/cli@2" signer generate --ci -p "проба 1" -w "$k/a.key" > /dev/null
-          npx --yes "@tauri-apps/cli@2" signer generate --ci -p "проба 2" -w "$k/b.key" > /dev/null
-          echo '{}' > list.json; cp desktop/updates.pub "$k/before.pub"
-          attempt() { # открытый ключ, пароль: собирает skala-sign так же, как выпуск, и подписывает закрытым ключом А
-            { cat "$k/before.pub"; cat "$1"; } > desktop/updates.pub; rm -f list.json.sig
-            (cd desktop && cargo build -q --locked -p skala-sign) || { echo "ПЛОХО: не собралось"; exit 1; }
-            SKALA_SIGN_KEY="$(cat "$k/a.key")" SKALA_SIGN_PASSWORD="$2" desktop/target/debug/skala-sign.exe file list.json
-          }
-          if attempt "$k/a.key.pub" "проба 1" && test -s list.json.sig; then echo "ОТВЕТ: ключ из инструкции подходит, подпись сделана"; else echo "ОТВЕТ: ПЛОХО, своя пара не подошла"; fi
-          if attempt "$k/b.key.pub" "проба 1" || test -e list.json.sig; then echo "ОТВЕТ: ПЛОХО, чужая пара прошла"; else echo "ОТВЕТ: чужая пара остановила выпуск, подпись не записана"; fi
-          if attempt /dev/null "проба 1" || test -e list.json.sig; then echo "ОТВЕТ: ПЛОХО, пустой updates.pub прошёл"; else echo "ОТВЕТ: пустой updates.pub остановил выпуск"; fi
-          cat "$k/b.key.pub" "$k/a.key.pub" > "$k/two.pub"
-          if attempt "$k/two.pub" "проба 1" && test -s list.json.sig; then echo "ОТВЕТ: при смене ключа, когда вписаны оба, подпись делается"; else echo "ОТВЕТ: ПЛОХО, два ключа сразу не работают"; fi
-          if attempt "$k/a.key.pub" "не тот пароль"; then echo "ОТВЕТ: ПЛОХО, чужой пароль подошёл"; else echo "ОТВЕТ: неверный пароль остановил выпуск"; fi
-          rm -rf "$k" list.json list.json.sig; git checkout -q -- desktop/updates.pub
-      - name: Ловит ли новый тест сломанную проверку
+          npx --yes "@tauri-apps/cli@2" signer generate --ci -p "$SKALA_SIGN_PASSWORD" -w "$RUNNER_TEMP/k/a.key" > /dev/null
+          cat "$RUNNER_TEMP/k/a.key.pub" >> desktop/updates.pub
+      - name: Тот же номер, что у сборки
+        run: test "$(GITHUB_RUN_NUMBER=12 python desktop/release.py number beta)" = "$VERSION"
+      - name: Инструмент подписи
         working-directory: desktop
+        run: cargo build --release --locked -p skala-sign --target-dir ../out/sign
+      - name: Подписать список файлов
+        run: SKALA_SIGN_KEY="$(cat "$RUNNER_TEMP/k/a.key")" out/sign/release/skala-sign file "out/versions/$VERSION/files.json"
+      - name: Архив для обновления и установщик
         run: |
-          cargo test -q --locked -p skala-sign > /dev/null && echo "ОТВЕТ: тесты подписи проходят"
-          # Ломаем проверку нарочно: принимаем любую подпись.
-          perl -0pi -e 's/match keys\.check\(data, &signature\) \{\n\s+Ok\(\(\)\) => Ok\(signature\),\n\s+Err\(_\) => Err\((.*?)\.into\(\)\),\n\s+\}/let _ = (data, keys);\n    Ok(signature)/s' sign/src/main.rs
-          git diff --stat -- sign/src/main.rs
-          if cargo test -q --locked -p skala-sign 2>&1 | tee test.log | grep -E "^test result|panicked|error" ; then :; fi
-          if grep -q "test result: FAILED" test.log; then echo "ОТВЕТ: сломанную проверку тест поймал"; else echo "ОТВЕТ: ПЛОХО, сломанную проверку тест не заметил"; fi
+          python desktop/get_nsis.py
+          python desktop/build.py archive setup
+          python desktop/check_setup.py out/Skala-Setup-x64.exe
+          python desktop/release.py notes > notes.md
+          python desktop/release.py card "out/Skala-$VERSION-x64.zip" card.json
+          (cd out && sha256sum Skala-Setup-x64.exe "Skala-$VERSION-x64.zip" > SHA256SUMS.txt)
+      - name: Список версий, первый и второй выпуск
+        run: |
+          mkdir -p feed/old feed/new
+          export SKALA_SIGN_KEY="$(cat "$RUNNER_TEMP/k/a.key")"
+          out/sign/release/skala-sign feed "" card.json feed/new/versions.json
+          cp feed/new/versions.json feed/old/versions.json
+          sed 's/"1.2.0-beta.12", "channel": "beta"/"1.2.0", "channel": "stable"/' card.json > card2.json
+          out/sign/release/skala-sign feed feed/old/versions.json card2.json feed/new/versions.json
+          if out/sign/release/skala-sign feed feed/new/versions.json card2.json feed/again.json; then echo "ОТВЕТ: ПЛОХО, одна версия вышла дважды"; else echo "ОТВЕТ: вторую такую же версию выпустить нельзя"; fi
+          rm -rf "$RUNNER_TEMP/k"
+      - name: Что получилось
+        run: |
+          echo "ОТВЕТ: описание выпуска:"; head -n 8 notes.md | cut -c1-150
+          echo "ОТВЕТ: суммы:"; cat out/SHA256SUMS.txt
+          python - <<'PY'
+          import json
+          card = json.load(open("card.json", encoding="utf-8")); print("ОТВЕТ: карточка:", {k: v for k, v in card.items() if k != "notes"})
+          feed = json.loads(json.load(open("feed/new/versions.json", encoding="utf-8"))["list"]); print("ОТВЕТ: список номер", feed["number"], [(r["version"], r["channel"]) for r in feed["releases"]])
+          PY
