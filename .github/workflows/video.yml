@@ -1,0 +1,53 @@
+name: Видеоинструкция
+
+# Снимает инструкцию заново: настоящая программа, настоящая модель, своя песня. Нужна, когда поменялся вид программы.
+# Готовое видео лежит на странице запуска внизу; в сайт его кладёт человек: site/public/videos/tutorial.mp4.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["site/video/**", ".github/workflows/video.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  film:
+    name: Снять
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/SkalaSlides/models
+          key: video-model-${{ hashFiles('server/skala/setup.py') }}
+
+      - name: Инструменты
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends rhvoice rhvoice-russian ffmpeg
+          pip install -q -r server/requirements.txt -r server/requirements-cpu.txt
+          python -m venv film && film/bin/pip install -q -r site/video/requirements.txt
+      - name: Модель
+        run: cd server && python -m skala.setup
+      - name: Песни
+        run: film/bin/python -W ignore site/video/song.py take/songs
+      - name: Что в них слышит модель
+        run: python -X utf8 site/video/listen.py take/songs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Съёмка
+          path: take
+          retention-days: 14
