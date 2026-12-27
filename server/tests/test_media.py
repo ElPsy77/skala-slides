@@ -1,6 +1,7 @@
 import io
 import wave
 
+import av.error
 import numpy as np
 import pytest
 
@@ -59,6 +60,17 @@ def test_video_without_sound_is_explained(lib, tmp_path):
     f = write_silent_video(tmp_path)
     with open(f, "rb") as s, pytest.raises(MediaError, match="нет звуковой дорожки"):
         lib.add(s, f.name)
+
+
+def test_song_never_makes_the_program_open_other_files(lib, tmp_path):
+    """Список воспроизведения, склеенный с песней, при приёме выглядит песней, а под своим именем открывает всё, что в нём
+    перечислено. С путём \\\\сервер\\папка внутри он увёл бы Windows на чужой компьютер."""
+    (tmp_path / "другая").mkdir()
+    other = write_audio(tmp_path / "другая", "mp3", seconds=5)
+    trick = f"#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nfile:{other}\n#EXT-X-ENDLIST\n".encode()
+    a = lib.add(io.BytesIO(trick + write_audio(tmp_path, "mp3").read_bytes()), "Песня.m3u8")
+    with pytest.raises(av.error.FFmpegError):
+        decode(lib.source(a["id"]), 16000, "mono")
 
 
 def test_empty_file_is_explained(lib):

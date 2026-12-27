@@ -21,6 +21,9 @@ _AID = re.compile(r"^[0-9a-f]{24}$")
 # Что современные браузеры проигрывают сами
 _BROWSER_CODECS = {"mp3", "mp3float", "aac", "vorbis", "opus", "flac", "pcm_s16le", "pcm_s24le", "pcm_u8", "pcm_f32le"}
 _BROWSER_SUFFIXES = {".mp3", ".wav", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm"}
+# Песню открываем сами, а FFmpeg открыть уже ничего не может. Иначе список воспроизведения, склеенный с песней, велел бы
+# ему открыть и другие файлы, а путь \\сервер\папка в нём увёл бы Windows на чужой компьютер.
+_ALONE = {"protocol_whitelist": "none"}
 MIME = {
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
@@ -47,7 +50,7 @@ class AudioMissing(MediaError):
 def decode(path: Path | str, rate: int, layout: str) -> np.ndarray:
     """Звук в float32, форма (каналы, отсчёты)."""
     out: list[np.ndarray] = []
-    with av.open(str(path)) as c:
+    with open(path, "rb") as f, av.open(f, options=_ALONE) as c:
         if not c.streams.audio:
             raise MediaError("В файле нет звуковой дорожки.")
         rs = av.AudioResampler(format="fltp", layout=layout, rate=rate)
@@ -64,33 +67,38 @@ def decode(path: Path | str, rate: int, layout: str) -> np.ndarray:
 
 
 def _probe(path: Path) -> tuple[str, float]:
-    try:
-        c = av.open(str(path))
-    except (av.error.FFmpegError, ValueError):
-        raise MediaError("Этот файл не похож на аудио. Подойдут MP3, WAV, M4A, OGG, FLAC, WMA, а также видео со звуком.") from None
-    with c:
-        if not c.streams.audio:
-            raise MediaError("В файле нет звуковой дорожки.")
-        s = c.streams.audio[0]
-        if s.duration and s.time_base:
-            seconds = float(s.duration * s.time_base)
-        elif c.duration:
-            seconds = c.duration / av.time_base
-        else:
-            seconds = 0.0
-            try:
-                for frame in c.decode(s):
-                    seconds += frame.samples / frame.sample_rate
-            except av.error.FFmpegError:
-                pass
-        if seconds <= 0:
-            raise MediaError("Файл повреждён: звук не читается.")
-        return s.codec_context.name, seconds
+    with open(path, "rb") as f:
+        try:
+            c = av.open(f, options=_ALONE)
+        except (av.error.FFmpegError, ValueError):
+            raise MediaError("Этот файл не похож на аудио. Подойдут MP3, WAV, M4A, OGG, FLAC, WMA, а также видео со звуком.") from None
+        with c:
+            return _about(c)
+
+
+def _about(c: av.container.InputContainer) -> tuple[str, float]:
+    if not c.streams.audio:
+        raise MediaError("В файле нет звуковой дорожки.")
+    s = c.streams.audio[0]
+    if s.duration and s.time_base:
+        seconds = float(s.duration * s.time_base)
+    elif c.duration:
+        seconds = c.duration / av.time_base
+    else:
+        seconds = 0.0
+        try:
+            for frame in c.decode(s):
+                seconds += frame.samples / frame.sample_rate
+        except av.error.FFmpegError:
+            pass
+    if seconds <= 0:
+        raise MediaError("Файл повреждён: звук не читается.")
+    return s.codec_context.name, seconds
 
 
 def _to_m4a(src: Path, dst: Path) -> None:
     rate = 44100
-    with av.open(str(src)) as i, av.open(str(dst), "w", format="mp4") as o:
+    with open(src, "rb") as f, av.open(f, options=_ALONE) as i, av.open(str(dst), "w", format="mp4") as o:
         s = o.add_stream("aac", rate=rate, layout="stereo")
         rs = av.AudioResampler(format="fltp", layout="stereo", rate=rate, frame_size=s.codec_context.frame_size or 1024)
         pts = 0
