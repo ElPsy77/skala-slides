@@ -202,6 +202,13 @@ test("настройки честно говорят, что останется 
   expect(text()).toContain("При удалении программы презентации, записи и картинки тоже остаются, а про остальное она спросит.");
 });
 
+test("в настройках сказано, кто создал программу, а страницу проекта открывает обычный браузер", async () => {
+  await show(<SettingsDialog status={STATUS} updates={LIST} look={() => {}} onChange={() => {}} onUpdate={() => {}} onHistory={() => {}} onClose={() => {}} />);
+  expect(text()).toContain("Создатель проекта: ElPsy77");
+  await press("Страница проекта на GitHub"); // само окно на чужой адрес не перейдёт, поэтому просит систему
+  expect(asked("open_folder")).toEqual([{ name: "project" }]);
+});
+
 test("крестик сохраняет правки и закрывает программу", async () => {
   const saved: unknown[] = [];
   api.save = (async (_id: string, p: { title: string }) => { saved.push(p.title); return { rev: 2, updatedAt: "" }; }) as never;

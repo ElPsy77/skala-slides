@@ -32,7 +32,7 @@ const press = (name: string) => act(async () => [...box.querySelectorAll("button
 const kinds = () => flatten(project()).flatMap((s) => (s.type === "lyrics" ? [`${s.songTitle}: ${{ ...project().style, ...s.style }.background.kind}`] : []));
 
 test("вид одной песни не трогает другие, и его можно вернуть к общему", async () => {
-  await scope("Эта песня");
+  await scope("Песня");
   await press("Закат над Скалой");
   expect(kinds()).toEqual(["Первая: sunset", "Первая: sunset", "Вторая: rock", "Вторая: rock"]);
   expect(project().style.background.kind).toBe("rock");
@@ -43,13 +43,13 @@ test("вид одной песни не трогает другие, и его �
 });
 
 test("«Сделать всё одинаковым» снимает и виды песен, и виды слайдов", async () => {
-  await scope("Эта песня");
+  await scope("Песня");
   await press("Закат над Скалой");
   await act(async () => useEditor.getState().select(deckOf(project()).at(-2)!.key));
-  await scope("Этот слайд");
+  await scope("Слайд");
   await press("Закат над Скалой");
   expect(kinds()).toEqual(["Первая: sunset", "Первая: sunset", "Вторая: rock", "Вторая: sunset"]);
-  await scope("Вся презентация");
+  await scope("Всё");
   expect(box.textContent!.replaceAll("\u00a0", " ")).toContain("Свой вид у 1 песни и 1 слайда");
   await press("Сделать всё одинаковым");
   expect(kinds().filter((k) => k.includes("sunset"))).toEqual([]);

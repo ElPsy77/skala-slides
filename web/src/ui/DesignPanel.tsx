@@ -97,7 +97,7 @@ export function DesignPanel() {
 
   return (
     <aside className="design scroll" aria-label="Оформление">
-      <Segmented label="Что меняем" value={scope} onChange={setWish} options={[{ value: "all", label: "Вся презентация" }, { value: "song", label: "Эта песня" }, { value: "slide", label: "Этот слайд" }]} />
+      <Segmented label="Что меняем" value={scope} onChange={setWish} options={[{ value: "all", label: "Всё", title: "Вся презентация" }, { value: "song", label: "Песня", title: "Только эта песня" }, { value: "slide", label: "Слайд", title: "Только этот слайд" }]} />
       {wish !== "all" && !lyric && <p className="muted small">У слайдов с логотипом общий вид. Выберите слайд с текстом.</p>}
       {scope === "song" && (
         <p className="muted small">

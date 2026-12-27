@@ -57,3 +57,14 @@ test("не удалось узнать о повреждённых: список
   expect(box.querySelectorAll(".card")).toHaveLength(1);
   expect(box.querySelector("[role=alert]")).toBeNull();
 });
+
+test("в браузере страница проекта в настройках это обычная ссылка", async () => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+  Object.assign(api, { setup: async () => ({ model: { ready: true, left: 0 }, gpu: null, work: null, problem: "", note: "" }) });
+  await show();
+  await press("Настройки");
+  expect(text()).toContain("Создатель проекта: ElPsy77");
+  const link = [...box.querySelectorAll("a")].find((a) => a.textContent === "Страница проекта на GitHub")!;
+  expect([link.href, link.target]).toEqual(["https://github.com/ElPsy77/skala-slides", "_blank"]);
+});

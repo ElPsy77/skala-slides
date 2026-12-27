@@ -173,7 +173,10 @@ async function scenario(browser) {
     await button("Создать слайды: 3 песни").click();
     await areas.first().waitFor();
     assert.deepEqual(await titles(), ["Песня рассвета", "Дорога домой", "Дорога домой"]);
-    await page.getByRole("radio", { name: "Эта песня" }).check({ force: true });
+    // Ни одна подпись переключателя не выходит за край своей панели.
+    const cut = await page.locator(".design .segmented label").evaluateAll((all) => all.filter((l) => l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > l.closest(".design").getBoundingClientRect().right).map((l) => l.textContent));
+    assert.deepEqual(cut, [], "подписи в панели оформления обрезаны");
+    await page.getByRole("radio", { name: "Только эта песня" }).check({ force: true });
     await button("Закат над Скалой").click();
     await saved();
     const three = await texts();
