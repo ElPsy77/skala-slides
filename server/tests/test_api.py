@@ -306,6 +306,26 @@ def test_page_and_resources(api, paths):
     assert api.get("/assets/old-build.js").status_code == 404
 
 
+@pytest.mark.parametrize("start", ["/resources/", "/", "/assets/"])
+@pytest.mark.parametrize("path", ["%5C%5C192.0.2.1%5Cshare%5Ca.png", "//192.0.2.1/share/a.png", "%5C%5C%3F%5CUNC%5C192.0.2.1%5Cshare%5Ca.png", "C:/Windows/win.ini", "%2e%2e/%2e%2e/a.png"])
+def test_address_never_leads_the_program_outside_its_folder(api, web, monkeypatch, start, path):
+    """Папку \\\\сервер\\папка Windows открывает по сети и сама отдаёт тому серверу имя и отпечаток пароля.
+    Перейти по такому адресу человека заставит любой сайт. Поэтому мало ответить «не найдено»: к диску нельзя и обращаться."""
+
+    def only_inside(real):
+        def call(self, *args, **kwargs):
+            assert ".." not in self.parts and (self.is_relative_to(web) or self.is_relative_to(RESOURCES)), f"программа обратилась к {self}"
+            return real(self, *args, **kwargs)
+
+        return call
+
+    with monkeypatch.context() as m:
+        for name in ("resolve", "stat", "is_file"):
+            m.setattr(Path, name, only_inside(getattr(Path, name)))
+        r = api.get(f"http://127.0.0.1:8765{start}{path}")
+    assert r.status_code == 404 and "не найден" in r.text
+
+
 def test_status(api):
     s = api.get("/api/status").json()
     assert s["app"] == "skala-slides" and s["asr"]["ready"] is True

@@ -47,6 +47,9 @@ _CSP = (
     "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 _PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+# Адрес страницы приходит снаружи, и к диску идут только обычные имена через косую черту. По пути \\сервер\папка Windows
+# пошла бы на чужой компьютер и отдала ему имя и отпечаток пароля раньше, чем программа решит, её ли это папка.
+_FILE = re.compile(r"\w[\w.-]*(/\w[\w.-]*)*")
 _TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".ttf": "font/ttf", ".json": "application/json"}
 
 
@@ -371,6 +374,8 @@ def create_app(
 
     # --- страницы -------------------------------------------------------------------------
     def inside(root: Path, path: str) -> Path | None:
+        if not _FILE.fullmatch(path):
+            return None
         f = (root / path).resolve()
         return f if f.is_file() and f.is_relative_to(root.resolve()) else None
 
