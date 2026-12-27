@@ -1,8 +1,9 @@
 /** Проверка установленной программы: настоящее окно, настоящий сервер, папка данных своя.
  *
- *    node desktop/check.mjs <папка установки> [запись песни] [язык]
+ *    node desktop/check.mjs <папка установки> [запись песни] [язык] [файл с её точным текстом]
  *
  *  Открывает программу, делает слайды из текста, показывает их, распознаёт песню, закрывает и снимает «диспетчером задач».
+ *  С точным текстом ещё и сверяет его с тем, что услышала модель.
  *  Управляет окном через отладочный порт WebView2. Настоящие презентации не трогает, модель берёт из SkalaSlides.
  *  Нужен Node 22 или новее. Playwright здесь не годится: он подменяет полный экран. */
 import assert from "node:assert/strict";
@@ -13,6 +14,7 @@ import { join, resolve } from "node:path";
 import { DEBUG, ask } from "./port.mjs";
 
 const [root, song, language = "auto"] = [resolve(process.argv[2] ?? ""), process.argv[3] && resolve(process.argv[3]), process.argv[4]];
+const lyrics = process.argv[5] && readFileSync(resolve(process.argv[5]), "utf8").replaceAll("\r", "");
 if (!process.argv[2] || !existsSync(join(root, "Skala.exe"))) {
   console.error("Где установлена программа? node desktop/check.mjs <папка со Skala.exe> [песня.mp3] [ru]");
   process.exit(2);
@@ -78,6 +80,8 @@ async function attach(part, ms) {
       }, 8000);
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     },
+    /** Пишет в поле так, чтобы страница заметила. */
+    fill: (css, value) => js(`(() => { const t = document.querySelector(${JSON.stringify(css)}); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(value)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`),
     key: async (key, code, vk) => {
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk });
     },
@@ -119,6 +123,25 @@ async function visited() {
 
 const TEXT = "Песня рассвета\n\n1 куплет\nУтро встаёт над рекой\nСвет разливается вдаль\n\nПрипев\nРадость моя в Тебе\nВечная песня моя";
 
+/** Точный текст рядом с тем, что услышала настоящая модель. Программа показывает места, где они расходятся, а текст не трогает. */
+async function compare(page) {
+  await page.click("button", "Сверить с готовым текстом");
+  await until("окно для текста", () => page.js("!!document.querySelector('dialog textarea')"));
+  await page.fill("dialog textarea", lyrics);
+  await page.click("dialog footer button", "Готово");
+  await until("сверка", () => page.js("!!document.querySelector('.order, .compare, .agreed, .stranger')"));
+  assert.equal(await page.js("!!document.querySelector('.stranger')"), false, "свой текст показался программе чужим");
+  const places = await page.js("[...document.querySelectorAll('.compare .line.open')].map((r) => [...r.querySelectorAll('.mine, .heard')].map((x) => x.innerText).join(' | '))");
+  assert.ok(places.length <= 4, `слишком много расхождений с точным текстом:\n${places.join("\n")}`);
+  const order = await page.js("document.querySelector('.order p')?.innerText ?? ''");
+  if (order) await page.click(".order button", "Взять порядок из записи");
+  await page.click("button", "Создать слайды");
+  const slides = await until("слайды песни", () => page.js("document.querySelector('.review') ? '' : [...document.querySelectorAll('.part textarea')].map((t) => t.value).join(' ')"));
+  const plain = (t) => t.replace(/[,.](?=\s|$)/g, "").replace(/\s+/g, " ").trim(); // запятые и точки в конце строк на слайды не идут
+  for (const line of lyrics.split("\n\n").flatMap((b) => b.split("\n").filter((l) => l.includes(" ")))) assert.ok(plain(slides).includes(plain(line)), `на слайдах нет строки «${line}»`);
+  step(`сверка с точным текстом: расхождений ${places.length}${places.length ? ` (${places.join("; ")})` : ""}. ${order || "Порядок частей тот же."} На слайдах слова из точного текста`);
+}
+
 async function scenario() {
   const started = Date.now();
   let page = await open(`--log-net-log="${NET}"`);
@@ -130,7 +153,7 @@ async function scenario() {
 
   await page.click("button", "Новая презентация");
   await until("новая песня", () => page.js("!!document.querySelector('.paste')"));
-  await page.js(`(() => { const t = document.querySelector('.paste'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(TEXT)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.fill(".paste", TEXT);
   await page.click("button", "Разложить на части");
   await page.click("button", "Создать слайды");
   await until("слайды", () => page.js("document.querySelectorAll('.part textarea').length === 2"));
@@ -168,6 +191,7 @@ async function scenario() {
     const heard = await page.js("[...document.querySelectorAll('.sheet textarea')].map((t) => t.value).join(' ')");
     assert.ok(heard.split(/\s+/).length > 10, "в записи почти не нашлось слов");
     step(`песня распознана за ${((Date.now() - before) / 1000).toFixed(0)} с, язык ${language}`);
+    if (lyrics) await compare(page);
   }
   assert.deepEqual(page.errors, [], "ошибки на странице");
   void page.js("window.skalaClose()").catch(() => {});

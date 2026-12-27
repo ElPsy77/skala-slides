@@ -122,7 +122,7 @@ jobs:
       - name: Установщик
         run: python desktop/build.py setup
       - name: Установить, открыть, распознать песню, удалить
-        run: python desktop/check_setup.py out/Skala-Setup-x64.exe song.ogg kk
+        run: python desktop/check_setup.py out/Skala-Setup-x64.exe song.ogg kk server/tests/fixtures/kk_anthem.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
