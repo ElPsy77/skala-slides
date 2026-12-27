@@ -22,6 +22,8 @@ impl Owner {
     fn new(key: &str, password: Option<String>) -> Result<Owner> {
         let text = String::from_utf8(STANDARD.decode(key.trim())?)?;
         let locked = SecretKeyBox::from_string(&text)?;
+        // Пароль вводили в терминале одной строкой. Перевод строки на конце появился, когда его вставляли на GitHub.
+        let password = password.map(|p| p.trim_end_matches(['\r', '\n']).to_owned());
         Ok(Owner(match password.filter(|p| !p.is_empty()) {
             Some(p) => locked.into_secret_key(Some(p))?,
             None => locked.into_unencrypted_secret_key()?,
@@ -132,6 +134,14 @@ mod tests {
             let refusal = accepted(signature.clone(), b"files", &wrong).unwrap_err();
             assert!(refusal.to_string().contains("updates.pub"), "{refusal}");
         }
+    }
+
+    /// Поле секрета на сайте GitHub многострочное: перевод строки легко вставить вместе с паролем.
+    #[test]
+    fn line_break_pasted_after_the_password_is_not_a_part_of_it() {
+        let p = KeyPair::generate_encrypted_keypair(KeyAlgorithm::Ed25519, Some("пароль".into())).unwrap();
+        let key = STANDARD.encode(p.sk.to_box(None).unwrap().to_string());
+        assert!(Owner::new(&format!("{key}\r\n"), Some("пароль\r\n".into())).is_ok());
     }
 
     #[test]
