@@ -8,9 +8,11 @@
 
 ```text
 Skala.exe                     запускатель: на него ведёт ярлык
+uninstall.exe                 программа удаления
 versions\1.2.0\
   Skala.exe                   окно программы (Tauri 2, Rust)
   server\skala-server.exe     сервер (Python, FastAPI, распознавание), собран PyInstaller
+  launcher.exe, uninstall.bin запускатель и программа удаления этой версии: отсюда их берёт обновление
   files.json, files.json.sig  список файлов с SHA-256 и подпись этого списка
 state.json                    какая версия рабочая, какая проверяется, что было раньше
 ```
@@ -67,6 +69,7 @@ state.json                    какая версия рабочая, какая
 6. Закрыть сервер и окно, запустить `Skala.exe`.
 7. Новая версия поднимает сервер, читает презентации, показывает главную страницу и сообщает, что работает. Только тогда она становится рабочей. Если презентаций видно меньше, чем раньше, она уступает место прежней.
 8. Не сообщила за три минуты или закрылась с ошибкой: `Skala.exe` закрывает её, запускает прежнюю и объясняет, что случилось. Неудачная версия помечена и больше не предлагается.
+9. Закрываясь, новая версия меняет то, что лежит вне её папки: `uninstall.exe`, если он отличается от её `uninstall.bin`, и запускатель, если вырос его номер (`LAUNCHER` в `desktop/core/src/lib.rs`).
 
 **Возврат прежней версии** идёт тем же путём. Если версия ещё лежит на диске, интернет не нужен: проверяются подпись и все файлы.
 
@@ -83,7 +86,7 @@ state.json                    какая версия рабочая, какая
 
 ## Собрать и проверить на своём компьютере
 
-Нужны Windows 11, [Rust](https://rustup.rs), Visual Studio Build Tools с C++, Python 3.12, Node 22 или новее. Результат ложится в `SkalaSlides\build\out`, в папку программы ничего не пишется.
+Нужны Windows 11, [Rust](https://rustup.rs), Visual Studio Build Tools с C++, Python 3.12, Node 22 или новее. Результат ложится в `SkalaSlides\build\out`, в папку программы ничего не пишется. Третья команда скачает NSIS и сверит сумму: им собираются установщик и программа удаления.
 
 ```powershell
 py -3.12 -m venv "$env:USERPROFILE\SkalaSlides\build\pack-venv"
@@ -94,10 +97,14 @@ py -3.12 -m venv "$env:USERPROFILE\SkalaSlides\build\pack-venv"
 ```
 
 ```powershell
+& "$env:USERPROFILE\SkalaSlides\build\pack-venv\Scripts\python.exe" -X utf8 desktop\get_nsis.py
+```
+
+```powershell
 $env:CARGO_TARGET_DIR = "$env:USERPROFILE\SkalaSlides\build\rust-target"; & "$env:USERPROFILE\SkalaSlides\build\pack-venv\Scripts\python.exe" -X utf8 desktop\build.py window server folder
 ```
 
-Установщик: `get_nsis.py` скачает NSIS и сверит сумму, `build.py setup` соберёт `Skala-Setup-x64.exe`.
+Установщик: `build.py setup` соберёт `Skala-Setup-x64.exe`.
 
 | Что проверяет | Команда |
 | --- | --- |

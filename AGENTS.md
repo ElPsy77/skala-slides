@@ -66,7 +66,7 @@ desktop/            программа для Windows
   app/                окно: сервер, показ на проекторе, сохранение файлов, обновления
   sign/ silent/       подпись выпусков; пустышка вместо кодировщиков видео под GPL
   installer/ server/  установщик NSIS; сборка сервера PyInstaller
-  build.py release.py    сборка и номер выпуска; check_server.py check.mjs check_setup.py проверяют собранное
+  build.py release.py    сборка и выпуск; check_server.py check.mjs check_setup.py проверяют собранное
   trial/              обновление, возврат и поломки на настоящей установке с пробным ключом
 deploy/             Docker и Caddy для своего сервера
 docs/               хостинг, правила проверки, картинки

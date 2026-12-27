@@ -108,8 +108,10 @@ jobs:
       - name: Номер версии
         id: number
         run: echo "version=$(python desktop/release.py number ${{ needs.plan.outputs.channel }})" | tee -a "$GITHUB_OUTPUT"
-      - name: Окно и сервер
-        run: python desktop/build.py window server folder
+      - name: Окно, сервер и программа удаления
+        run: |
+          python desktop/get_nsis.py
+          python desktop/build.py window server folder
 
       - name: Модель и запись для проверки
         run: |
@@ -118,9 +120,7 @@ jobs:
       - name: Сервер работает и распознаёт песню
         run: python desktop/check_server.py out/server song.ogg kk
       - name: Установщик
-        run: |
-          python desktop/get_nsis.py
-          python desktop/build.py setup
+        run: python desktop/build.py setup
       - name: Установить, открыть, распознать песню, удалить
         run: python desktop/check_setup.py out/Skala-Setup-x64.exe song.ogg kk
 

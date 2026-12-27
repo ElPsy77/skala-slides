@@ -411,6 +411,7 @@ fn leave(app: &AppHandle, next: Option<Version>) {
             s.stop();
         }
         shell.updates.refresh_launcher();
+        shell.updates.refresh_remover();
         if next.is_some() {
             window::end(&app);
             if let Err(e) = shell.updates.hand_over() {

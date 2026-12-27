@@ -49,7 +49,7 @@ pub fn save(app: &AppHandle, request: &Request<'_>) -> Result<Option<String>, St
 }
 
 /// Пишет рядом и подменяет разом: кончится место на диске, и прежний файл останется целым.
-fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
     let temp = path.with_file_name(format!("skala-{}.tmp", std::process::id()));
     let done = File::create(&temp).and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&temp, path));
     if done.is_err() {

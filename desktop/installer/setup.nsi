@@ -1,6 +1,7 @@
 ; Установщик настольной версии, NSIS 3. Собирает его: python desktop/build.py setup
 ; Ставит программу для одного человека, без прав администратора. Презентации лежат отдельно, в SkalaSlides.
 ; Передают при сборке: VERSION, NUMBERS (четыре числа), SOURCE (папка версии), OUTFILE.
+; С ключом REMOVER нужна только программа удаления: она едет в папке версии, и обновление кладёт её на место прежней.
 
 Unicode true
 !ifdef QUICK ; для проб: собирается за секунды, но весит больше
@@ -25,6 +26,9 @@ Name "Скала"
 Caption "Установка «Скалы»"
 UninstallCaption "Удаление «Скалы»"
 OutFile "${OUTFILE}"
+!ifdef REMOVER
+  !uninstfinalize 'copy /y "%1" "${REMOVER}" >nul' = 0
+!endif
 InstallDir "$LOCALAPPDATA\Programs\Skala"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
 BrandingText " "
@@ -135,7 +139,9 @@ Section
   ; Папка версии появляется сразу целой: оборванная установка не испортит прежнюю версию.
   RMDir /r "$INSTDIR\versions\.${VERSION}.part"
   SetOutPath "$INSTDIR\versions\.${VERSION}.part"
-  File /r "${SOURCE}\*.*"
+  !ifndef REMOVER
+    File /r "${SOURCE}\*.*"
+  !endif
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\versions\${VERSION}"
   ClearErrors
@@ -240,6 +246,7 @@ Section "Uninstall"
   RMDir "$INSTDIR\versions"
   Delete "$INSTDIR\Skala.exe"
   Delete "$INSTDIR\Skala.new.exe"
+  Delete "$INSTDIR\skala-*.tmp"
   Delete "$INSTDIR\state.json"
   Delete "$INSTDIR\state.json.new"
   Delete "$INSTDIR\why.txt"
