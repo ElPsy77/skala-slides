@@ -77,7 +77,7 @@ ${body}
 <footer class="bottom">
   <div class="wide">
     <div class="who">
-      <p>${w.author} <a href="${AUTHOR}">ElPsy77</a></p>
+      <p>${w.author}<a href="${AUTHOR}">ElPsy77</a></p>
       <p class="repo">${github(w.github)}<a href="${REPO}">${w.repo}</a></p>
     </div>
     <nav aria-label="${w.footer}">${w.foot.map(link).join("")}</nav>

@@ -110,7 +110,7 @@ async function everyPage() {
         broken: [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src), silent: [...document.images].filter((i) => !i.hasAttribute("alt")).map((i) => i.src),
         ids: css("[id]").map((e) => e.id), double: css("[id]").map((e) => e.id).filter((id, i, all) => all.indexOf(id) !== i),
         links: css("a[href]").map((a) => a.href), nameless: css("a, button").filter((a) => !(a.textContent.trim() || a.getAttribute("aria-label") || a.querySelector("img[alt]:not([alt=''])"))).length,
-        author: !!document.querySelector('footer a[href="https://github.com/ElPsy77"]'),
+        author: !!document.querySelector('footer a[href="https://github.com/ElPsy77"]') && document.querySelector("footer").innerText.replaceAll("\u00a0", " ").includes("Создатель проекта — ElPsy77"),
         marks: ["header", "footer"].map((q) => document.querySelector(`${q} a.github[href="https://github.com/ElPsy77/skala-slides"][title][aria-label] svg`) !== null),
       };
     });
@@ -175,6 +175,7 @@ async function home() {
   assert.equal(await href("GitHub"), REPO);
   assert.ok(await page.locator("header").getByText("Skala Slides", { exact: true }).isVisible(), "в шапке нет названия");
   assert.equal(await page.locator("main").getByRole("link", { name: "ElPsy77", exact: true }).getAttribute("href"), "https://github.com/ElPsy77", "на главной не назван автор");
+  assert.match(await read(page.locator("main")), /Создатель проекта — ElPsy77/, "автор назван не теми словами, что просил владелец");
   for (const [name, title] of [["Посмотреть видеоинструкцию", "Видеоинструкция"], ["Возможности", "Возможности"]]) {
     await page.locator("main .hero").getByRole("link", { name, exact: true }).click();
     assert.equal(await read(page.locator("h1")), title);

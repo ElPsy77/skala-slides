@@ -1,6 +1,6 @@
 # Настольная версия для Windows
 
-<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта — [ElPsy77](https://github.com/ElPsy77)
 
 Для тех, кто меняет программу. Как её установить и обновить, написано в [README](../README.md). Как окно связано с остальными частями, видно на [схемах](architecture.md#7-окно-windows-и-сервер-на-python).
 

@@ -205,7 +205,7 @@ test("настройки честно говорят, что останется 
 
 test("в настройках сказано, кто создал программу, а страницу проекта открывает обычный браузер", async () => {
   await show(<SettingsDialog status={STATUS} updates={LIST} look={() => {}} onChange={() => {}} onUpdate={() => {}} onHistory={() => {}} onClose={() => {}} />);
-  expect(text()).toContain("Создатель проекта: ElPsy77");
+  expect(text()).toContain("Создатель проекта — ElPsy77");
   await press("Страница проекта на GitHub"); // само окно на чужой адрес не перейдёт, поэтому просит систему
   expect(asked("open_folder")).toEqual([{ name: "project" }]);
 });

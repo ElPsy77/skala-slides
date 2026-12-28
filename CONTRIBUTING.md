@@ -2,7 +2,7 @@
 
 Спасибо, что заглянули. Помогать можно и без программирования.
 
-<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="docs/images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="docs/images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта — [ElPsy77](https://github.com/ElPsy77)
 
 ## Без программирования
 

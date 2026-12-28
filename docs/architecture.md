@@ -1,6 +1,6 @@
 # Архитектура «Скалы»
 
-<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта — [ElPsy77](https://github.com/ElPsy77)
 
 Как программа устроена внутри и почему именно так. Для тех, кто её меняет. Человеку, который готовит слайды, хватит [README](../README.md).
 

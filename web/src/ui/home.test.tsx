@@ -64,7 +64,7 @@ test("в браузере страница проекта в настройка�
   Object.assign(api, { setup: async () => ({ model: { ready: true, left: 0 }, gpu: null, work: null, problem: "", note: "" }) });
   await show();
   await press("Настройки");
-  expect(text()).toContain("Создатель проекта: ElPsy77");
+  expect(text()).toContain("Создатель проекта — ElPsy77");
   const link = [...box.querySelectorAll("a")].find((a) => a.textContent === "Страница проекта на GitHub")!;
   expect([link.href, link.target]).toEqual(["https://github.com/ElPsy77/skala-slides", "_blank"]);
 });

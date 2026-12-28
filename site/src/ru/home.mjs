@@ -73,7 +73,7 @@ ${chapter("night", "Показывает слова залу, а вам пуль
     <h2>Попробуйте на своей песне</h2>
     <p class="actions">${button(INSTALLER, "Скачать для Windows", "dark")}<a class="more" href="/download/">Как установить и что скажет Windows</a></p>
     <p data-release>Последняя проверенная версия, для Windows 11.</p>
-    <p>Создатель проекта: <a href="${AUTHOR}">ElPsy77</a>. Исходный код открыт на <a href="${REPO}">GitHub</a>.</p>
+    <p>Создатель проекта — <a href="${AUTHOR}">ElPsy77</a>. Исходный код открыт на <a href="${REPO}">GitHub</a>.</p>
   </div>
 </section>`,
 };

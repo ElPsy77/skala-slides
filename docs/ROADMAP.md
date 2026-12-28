@@ -1,6 +1,6 @@
 # Куда идёт проект
 
-<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта — [ElPsy77](https://github.com/ElPsy77)
 
 Что уже сделано, что хочется сделать и что сначала надо проверить. Это не обещания со сроками: проект бесплатный, и порядок может поменяться. Как программа устроена сейчас, написано в [architecture.md](architecture.md).
 

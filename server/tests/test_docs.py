@@ -33,6 +33,14 @@ def test_links_inside_the_repository_lead_somewhere(doc):
     assert broken == []
 
 
+def test_author_is_named_in_the_words_the_owner_asked_for():
+    """Дословно: «Создатель проекта — ElPsy77»."""
+    pages = [*DOCS, *(ROOT / "site/src").rglob("*.mjs"), ROOT / "site/video/record.mjs", ROOT / "web/src/ui/Settings.tsx"]
+    named = [(f.relative_to(ROOT).as_posix(), line.strip()) for f in pages for line in f.read_text(encoding="utf-8").splitlines() if "Создатель проекта" in line]
+    assert len({f for f, _ in named}) >= 12
+    assert [x for x in named if re.search("Создатель проекта(?! — )", x[1])] == []
+
+
 @pytest.mark.parametrize("name", ["AGENTS.md", "docs/architecture.md", "docs/ROADMAP.md", "docs/desktop.md", "docs/audits/storage-audit.md"])
 def test_files_named_in_documents_exist(name):
     text = (ROOT / name).read_text(encoding="utf-8")

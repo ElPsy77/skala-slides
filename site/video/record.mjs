@@ -428,7 +428,7 @@ try {
   };
   const { version } = await (await fetch(`${site}/api/status`)).json();
   await card("title", `<h1>Из записи песни<br>в слайды для проектора</h1><p>Инструкция к программе, версия ${version}</p>`);
-  await card("end", "<h1>Программа бесплатная,<br>а песни остаются у вас</h1><p>github.com/ElPsy77/skala-slides</p><p>Создатель проекта: ElPsy77</p>");
+  await card("end", "<h1>Программа бесплатная,<br>а песни остаются у вас</h1><p>github.com/ElPsy77/skala-slides</p><p>Создатель проекта — ElPsy77</p>");
   if (errors.length) throw new Error(`ошибки на странице: ${errors.join("; ")}`);
   writeFileSync(join(take, "log.json"), JSON.stringify(log));
   console.log(`Снято: ${(log.end - log.start).toFixed(0)} с, кадров ${log.frames.main.length} и ${log.frames.hall.length}`);

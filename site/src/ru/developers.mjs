@@ -12,7 +12,7 @@ export default {
 ${banner("Разработчикам", "Код открыт по лицензии MIT. Можно читать, менять и присылать правки.", hills(song.peaks, 120))}
 <section class="chapter milk"><div class="wide reading">
   <section class="block"><div></div><div>
-  <p class="project">${github("Репозиторий Skala Slides на GitHub")}<a href="${REPO}">github.com/ElPsy77/skala-slides</a> Создатель проекта: <a href="https://github.com/ElPsy77">ElPsy77</a></p>
+  <p class="project">${github("Репозиторий Skala Slides на GitHub")}<a href="${REPO}">github.com/ElPsy77/skala-slides</a> Создатель проекта — <a href="https://github.com/ElPsy77">ElPsy77</a></p>
   </div></section>
   <section class="block"><h2>Как это устроено</h2><div>
   <p>Программа это небольшой сервер на компьютере человека и страница, которая с ним говорит. Окно Windows показывает ту же страницу, что и браузер. Один и тот же расчёт рисует слайд на экране, на проекторе и в файле PowerPoint.</p>

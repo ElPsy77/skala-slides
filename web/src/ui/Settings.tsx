@@ -79,7 +79,7 @@ export function SettingsDialog({ status, updates, look, onChange, onUpdate, onHi
         {desktop && <div className="row"><Button onClick={() => void desktop!.openFolder("data")}>Открыть папку</Button><Button onClick={() => void desktop!.openFolder("logs")}>Журнал</Button><Button onClick={() => void desktop!.openFolder("licenses")}>Лицензии</Button></div>}
       </Block>
       <Block title="О программе">
-        <p className="muted">Skala Slides {status.version}. Создатель проекта: ElPsy77. Программа бесплатная, её исходный код открыт по лицензии MIT.</p>
+        <p className="muted">Skala Slides {status.version}. Создатель проекта — ElPsy77. Программа бесплатная, её исходный код открыт по лицензии MIT.</p>
         <div className="row">
           {/* Окно Windows на чужие адреса не ходит: страницу откроет обычный браузер. */}
           {desktop

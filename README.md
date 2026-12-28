@@ -4,7 +4,7 @@
 
 Программа слушает запись песни, сама достаёт из неё слова и делает слайды для проектора. Она бесплатная и работает на вашем компьютере.
 
-<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="docs/images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="docs/images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта — [ElPsy77](https://github.com/ElPsy77)
 
 **Коротко, как начать (Windows 11):**
 
@@ -535,7 +535,7 @@ bash start.sh
 
 ## Лицензия
 
-Создатель проекта: [ElPsy77](https://github.com/ElPsy77). Код программы открыт под лицензией MIT: им можно пользоваться и менять его, сохранив указание авторства. Полный текст: [LICENSE](LICENSE).
+Создатель проекта — [ElPsy77](https://github.com/ElPsy77). Код программы открыт под лицензией MIT: им можно пользоваться и менять его, сохранив указание авторства. Полный текст: [LICENSE](LICENSE).
 
 Логотип и оформление церкви «Скала», шрифты, библиотеки и модели распознавания принадлежат их авторам. Условия перечислены в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
