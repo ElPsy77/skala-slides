@@ -3,7 +3,7 @@
  *    node desktop/check.mjs <папка установки> [запись песни] [язык] [файл с её точным текстом]
  *
  *  Открывает программу, делает слайды из текста, показывает их, распознаёт песню, закрывает и снимает «диспетчером задач».
- *  С точным текстом ещё и сверяет его с тем, что услышала модель.
+ *  С точным текстом ещё и сверяет его с тем, что услышала модель, и закрывает программу посреди сверки.
  *  Управляет окном через отладочный порт WebView2. Настоящие презентации не трогает, модель берёт из SkalaSlides.
  *  Нужен Node 22 или новее. Playwright здесь не годится: он подменяет полный экран. */
 import assert from "node:assert/strict";
@@ -142,6 +142,15 @@ async function compare(page) {
   step(`сверка с точным текстом: расхождений ${places.length}${places.length ? ` (${places.join("; ")})` : ""}. ${order || "Порядок частей тот же."} На слайдах слова из точного текста`);
 }
 
+const LAST = "Последняя правка перед крестиком";
+/** Песню из презентации начали сверять, поправили и тут же закрывают программу. Черновика у неё нет: правка уходит в саму презентацию. */
+async function interrupt(page) {
+  await page.click(".listen", "Сверить с записью");
+  await page.click(".review .segmented label", "Текст по частям");
+  const text = await until("текст по частям", () => page.js("document.querySelector('.sheet textarea')?.value"));
+  await page.fill(".sheet textarea", `${text}\n${LAST}`);
+}
+
 async function scenario() {
   const started = Date.now();
   let page = await open(`--log-net-log="${NET}"`);
@@ -191,7 +200,10 @@ async function scenario() {
     const heard = await page.js("[...document.querySelectorAll('.sheet textarea')].map((t) => t.value).join(' ')");
     assert.ok(heard.split(/\s+/).length > 10, "в записи почти не нашлось слов");
     step(`песня распознана за ${((Date.now() - before) / 1000).toFixed(0)} с, язык ${language}`);
-    if (lyrics) await compare(page);
+    if (lyrics) {
+      await compare(page);
+      await interrupt(page);
+    }
   }
   assert.deepEqual(page.errors, [], "ошибки на странице");
   void page.js("window.skalaClose()").catch(() => {});
@@ -202,6 +214,12 @@ async function scenario() {
 
   page = await open();
   await until("сохранённая презентация", async () => /Прославление/.test(await page.text()));
+  if (lyrics) {
+    await page.click(".card a");
+    const slides = await until("слайды", () => page.js("[...document.querySelectorAll('.part textarea')].map((t) => t.value).join(' ')"));
+    assert.ok(slides.includes(LAST), "правка, сделанная перед самым закрытием, пропала");
+    step("сверку прервали крестиком сразу после правки: правка на месте");
+  }
   await until("запускатель убедился, что программа работает, и закрылся", () => !processes().some((p) => p.path === "Skala.exe"));
   process.kill(processes().find((p) => p.path.startsWith("versions") && p.path.endsWith("Skala.exe")).id);
   await quiet(8000);
