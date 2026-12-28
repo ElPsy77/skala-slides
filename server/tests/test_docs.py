@@ -25,12 +25,21 @@ def test_links_inside_the_repository_lead_somewhere(doc):
     broken = []
     for link in links:
         path, _, mark = link.partition("#")
+        path = path.partition("?")[0]
         if re.match(r"[a-z]+:", path):
             continue
         target = (doc.parent / path).resolve() if path else doc
         if not target.exists() or (mark and target.suffix == ".md" and mark not in anchors(target)):
             broken.append(link)
     assert broken == []
+
+
+def test_video_link_downloads_the_file_and_names_its_real_size():
+    """Страницу такого большого файла GitHub не показывает: «can't show files that are this big». Человек увидел бы тупик."""
+    size = (ROOT / "site/public/videos/tutorial.mp4").stat().st_size
+    lines = [line for doc in DOCS for line in doc.read_text(encoding="utf-8").splitlines() if re.search(r"\]\([^)]*tutorial\.mp4", line)]
+    assert lines
+    assert [x for x in lines if "tutorial.mp4?raw=true)" not in x or f"{round(size / 1e6)} МБ" not in x] == []
 
 
 def test_author_is_named_in_the_words_the_owner_asked_for():
