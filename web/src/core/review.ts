@@ -244,31 +244,37 @@ export function replaceAll(r: Review, find: string, to: string): void {
 /** Кладёт проверенный текст в презентацию. Возвращает номер песни.
  *  after: после какой песни поставить новую; нет её: в конец. open: сколько мест осталось проверить. */
 export function applyReview(p: Project, r: Review, { after = null, open }: { after?: string | null; open?: number } = {}): string {
-  const check: SongCheck = { text: r.given ? "given" : "heard", settled: [...r.accepted], ...(r.words && open !== undefined && { open }) };
-  const extra = { ...(r.audio && { audio: r.audio }), ...(r.words && { words: r.words }), check };
   const old = p.songs.find((s) => s.id === r.song);
-  if (!old) {
-    const song = songFromDraft(reviewToDraft(r), p, extra);
-    insertSongs(p, [song], after);
-    return song.id;
+  if (old) {
+    Object.assign(old, reviewed(old, r, p, open));
+    return old.id;
   }
+  const song = songFromDraft(reviewToDraft(r), p, sourceOf(r, open));
+  insertSongs(p, [song], after);
+  return song.id;
+}
+
+/** Откуда текст песни и что с ним решили. */
+function sourceOf(r: Review, open?: number): Pick<Song, "audio" | "words" | "check"> {
+  const check: SongCheck = { text: r.given ? "given" : "heard", settled: [...r.accepted], ...(r.words && open !== undefined && { open }) };
+  return { ...(r.audio && { audio: r.audio }), ...(r.words && { words: r.words }), check };
+}
+
+/** Та же песня после проверки. Часть, в которой текст не поменяли, остаётся со своими слайдами. */
+export function reviewed(old: Song, r: Review, rules: Project, open?: number): Song {
   const kept = r.parts.filter((x) => lines(x.text).length);
-  old.title = r.title.trim();
-  old.parts = kept.map((x): Part => {
+  const known = new Set(kept.map((x) => x.id));
+  const parts = kept.map((x): Part => {
     const was = old.parts.find((q) => q.id === x.id);
     const text = lines(x.text);
     const head = { id: x.id, kind: x.kind, ...(x.label && { label: x.label }) };
-    if (was && linesOf(was as Part).join("\n") === text.join("\n")) {
+    if (was && linesOf(was).join("\n") === text.join("\n")) {
       const { slides, manual } = was;
       return { ...head, slides, ...(manual && { manual }) };
     }
-    const part: Part = { ...head, slides: was ? was.slides : [] };
-    return retext(part, text, p, was?.manual);
+    return retext({ ...head, slides: was ? was.slides : [] }, text, rules, was?.manual);
   });
-  const known = new Set(kept.map((x) => x.id));
-  old.order = r.order.filter((o) => known.has(o.part));
-  Object.assign(old, extra);
-  return old.id;
+  return { ...old, title: r.title.trim(), parts, order: r.order.filter((o) => known.has(o.part)), ...sourceOf(r, open) };
 }
 
 /** Новый текст в старые слайды: если число строк не изменилось, деление остаётся прежним. */

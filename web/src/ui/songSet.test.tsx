@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { produce } from "immer";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseLyrics } from "../core/lyrics";
-import { flatten, newProject, songFromDraft, songTitle } from "../core/project";
+import { flatten, newProject, readProject, songFromDraft, songTitle } from "../core/project";
 import { voice } from "../core/voice.testing";
 import { api, ApiError } from "../state/api";
 import { useEditor } from "../state/editor";
@@ -57,6 +58,12 @@ afterEach(async () => {
 });
 
 const open = (start: Parameters<typeof AddSong>[0]["start"]) => act(async () => root.render(<AddSong start={start} onClose={() => closed++} />));
+/** Экран закрыли, а потом открыли снова: в памяти от него ничего не осталось. */
+const again = async (start: Parameters<typeof open>[0]) => {
+  await act(async () => root.unmount());
+  root = createRoot(box);
+  await open(start);
+};
 const scope = () => box.querySelector("dialog") ?? box;
 const button = (name: string | RegExp, within: Element = scope()) => [...within.querySelectorAll("button")].find((b) => {
   const label = b.textContent.replaceAll("\u00a0", " ");
@@ -80,6 +87,7 @@ const choose = (...files: File[]) => act(async () => {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 });
 const project = () => useEditor.getState().project!;
+const edit = useEditor.getState().edit;
 const lines = () => flatten(project()).flatMap((s) => (s.type === "lyrics" ? s.lines : []));
 /** Строки таблицы сверки: «текст | запись». */
 const table = () => [...box.querySelectorAll(".compare tr.line")].map((r) => [...r.querySelectorAll("td.mine, td.heard")].map((d) => d.textContent).join(" | "));
@@ -341,17 +349,182 @@ describe("готовый текст", () => {
 });
 
 describe("песня, которая уже есть в презентации", () => {
-  test("к песне из текста приложили запись: текст остаётся, видны расхождения, слайды обновляются", async () => {
+  test("к песне из текста приложили запись: текст остаётся, видны расхождения, решение сразу на слайдах", async () => {
     useEditor.getState().edit((p) => void p.songs.push(songFromDraft(parseLyrics(TEXT), p, { title: "Песня рассвета" })));
     songs[idOf("запись.mp3")] = SUNG.replaceAll("стороне", "стране");
     await open({ song: project().songs[0]!.id, files: [file("запись.mp3")] });
     await recognise();
     expect(table()).toEqual(["Ты на моей стороне всегда | Ты на моей стране всегда"]);
+    expect(useSet.getState().items).toEqual([]);
     await press("Взять из записи");
-    await press("Обновить слайды");
     expect(project().songs).toHaveLength(1);
     expect(lines()).toContain("Ты на моей стране всегда");
+    await press("Готово");
+    expect(closed).toBe(1);
     expect(project().songs[0]).toMatchObject({ audio: { name: "запись.mp3" }, check: { text: "given", open: 0 } });
+  });
+
+  /** Песня из презентации, запись к ней уже приложена. Поют другое в трёх строках. */
+  const withRecord = () => {
+    const record = { audio: { id: idOf("запись.mp3"), name: "запись.mp3", duration: 125 }, words: voice(SUNG.replaceAll("стороне", "стране").replaceAll("опять", "снова")) };
+    edit((p) => void p.songs.push({ ...songFromDraft(parseLyrics(TEXT), p, { title: "Песня рассвета" }), ...record, check: { text: "given", settled: [], open: 3 } }));
+    return project().songs[0]!.id;
+  };
+  const HEART = "Сердце моё опять поёт | сердце моё снова поёт";
+  const SIDE = "Ты на моей стороне всегда | Ты на моей стране всегда";
+  const STARS = "Звёзды зажгутся опять вверху | звёзды зажгутся снова вверху";
+
+  test("ушли со сверки кнопкой «Назад» и вернулись: решения и правки на месте", async () => {
+    const song = withRecord();
+    await open({ song });
+    expect(table()).toEqual([HEART, SIDE, STARS]);
+    await press("Оставить мой");
+    await press("Взять из записи");
+    await press("Назад");
+    expect(closed).toBe(1);
+    expect(lines()).toContain("Ты на моей стране всегда");
+    expect(project().songs[0]!.check!.open).toBe(1);
+    await again({ song });
+    expect(table()).toEqual([STARS]);
+  });
+
+  test("программу закрыли посреди сверки: решения и правки уже сохранены", async () => {
+    const song = withRecord();
+    const saved: unknown[] = [];
+    Object.assign(api, { save: async (_id: string, p: unknown, rev: number) => { saved.push(structuredClone(p)); return { rev: rev + 1, updatedAt: "" }; } });
+    await open({ song });
+    await press("Оставить мой");
+    await press("Взять из записи");
+    await act(async () => void window.dispatchEvent(new Event("pagehide")));
+    useEditor.getState().open(readProject(saved.at(-1)));
+    await again({ song });
+    expect(table()).toEqual([STARS]);
+    expect(lines()).toContain("Ты на моей стране всегда");
+  });
+
+  test("заглянули и ничего не решили: презентация не изменилась", async () => {
+    const song = withRecord();
+    const before = project();
+    await open({ song });
+    await press("Назад");
+    expect(project()).toBe(before);
+  });
+
+  test("передумали: одна отмена возвращает песню, какой она была до сверки", async () => {
+    const song = withRecord();
+    const before = project().songs;
+    await open({ song });
+    const clock = vi.spyOn(Date, "now");
+    for (const minute of [1, 2, 3]) {
+      clock.mockReturnValue(1.8e12 + minute * 60_000);
+      await press("Взять из записи");
+    }
+    clock.mockRestore();
+    await press("Назад");
+    expect(lines()).toContain("Звёзды зажгутся снова вверху");
+    await act(async () => useEditor.getState().undo());
+    expect(project().songs).toEqual(before);
+  });
+
+  const byParts = () => act(async () => [...box.querySelectorAll<HTMLInputElement>(".segmented input")].find((i) => i.parentElement!.textContent!.includes("Текст по частям"))!.click());
+  test("строку дописали и стёрли: своё деление на слайды осталось", async () => {
+    const song = withRecord();
+    edit((p) => { const [part] = p.songs[0]!.parts; Object.assign(part!, { manual: true, slides: part!.slides[0]!.lines.map((l, i) => ({ id: `свой${i}`, lines: [l] })) }); });
+    const before = project().songs[0]!.parts;
+    await open({ song });
+    await byParts();
+    const area = box.querySelector<HTMLTextAreaElement>(".sheet textarea")!;
+    const was = area.value;
+    await write(area, `${was}\nлишняя строка`);
+    await write(area, was);
+    await press("Назад");
+    expect(project().songs[0]!.parts).toEqual(before);
+  });
+
+  test("стёрли весь текст и ушли: песня в презентации осталась прежней", async () => {
+    const song = withRecord();
+    const before = lines();
+    await open({ song });
+    await byParts();
+    for (const area of box.querySelectorAll<HTMLTextAreaElement>(".sheet textarea")) await write(area, "У");
+    for (const area of box.querySelectorAll<HTMLTextAreaElement>(".sheet textarea")) await write(area, "");
+    await press("Назад");
+    expect(lines()).toEqual(before);
+  });
+
+  test("посреди сверки взяли версию из другого окна: виден её текст, и прежний его не затирает", async () => {
+    const song = withRecord();
+    const other = produce(project(), (p) => { p.rev = 5; p.songs[0]!.parts[0]!.slides[0]!.lines[0] = "Утро встаёт над тихой горой"; });
+    Object.assign(api, { keepVersion: async () => {} });
+    await open({ song });
+    await press("Оставить мой");
+    await act(async () => { useEditor.setState({ saving: "conflict", other }); useEditor.getState().resolve("theirs"); });
+    expect(table()).toEqual(["Утро встаёт над тихой горой | утро встаёт над спящей горой", HEART, SIDE, STARS]);
+    await press("Оставить мой");
+    await press("Назад");
+    expect(lines()).toContain("Утро встаёт над тихой горой");
+  });
+
+  test("в другом окне эту песню удалили: сверка закрывается, а песня не возвращается сама", async () => {
+    const song = withRecord();
+    const other = produce(project(), (p) => { p.rev = 5; p.songs = []; });
+    Object.assign(api, { keepVersion: async () => {} });
+    await open({ song });
+    await act(async () => { useEditor.setState({ saving: "conflict", other }); useEditor.getState().resolve("theirs"); });
+    expect(closed).toBe(1);
+    expect(project().songs).toEqual([]);
+  });
+
+  /** К песне приложили запись и, пока она слушается, закрыли экран. Возвращает то, что закончит распознавание. */
+  const leaveListening = async () => {
+    edit((p) => void p.songs.push(songFromDraft(parseLyrics(TEXT), p, { title: "Песня рассвета" })));
+    let done!: (job: unknown) => void;
+    heard.mockResolvedValueOnce({ id: "долгое", status: "running", stage: "listen", progress: 0.4 } as never);
+    Object.assign(api, { job: () => new Promise((ok) => (done = ok)) });
+    await open({ song: project().songs[0]!.id, files: [file("запись.mp3")] });
+    await recognise();
+    await act(async () => new Promise((ok) => setTimeout(ok, 450)));
+    await act(async () => root.unmount());
+    root = createRoot(box);
+    return () => act(async () => done({ id: "долгое", status: "done", stage: "listen", progress: 1, result: { words: voice(SUNG.replaceAll("стороне", "стране")), duration: 125, device: "cpu", separated: false, seconds: 1 } }));
+  };
+
+  test("пока слушалась запись, песню поправили в редакторе: сверяется новый текст, прежний его не затирает", async () => {
+    const finish = await leaveListening();
+    edit((p) => void (p.songs[0]!.parts[0]!.slides[0]!.lines[0] = "Утро встаёт над тихой горой"));
+    await finish();
+    await open({});
+    expect(statuses()).toEqual(["Расходится с записью: 2 места"]);
+    await press("Проверить");
+    expect(table()).toEqual(["Утро встаёт над тихой горой | утро встаёт над спящей горой", SIDE]);
+    await press("Оставить мой");
+    await press("Назад");
+    expect(project().songs).toHaveLength(1);
+    expect(lines()).toContain("Утро встаёт над тихой горой");
+    expect(project().songs[0]).toMatchObject({ audio: { name: "запись.mp3" }, check: { open: 1 } });
+  });
+
+  test("то же, но на слайды отправили сразу весь набор: правка из редактора цела", async () => {
+    const finish = await leaveListening();
+    edit((p) => void (p.songs[0]!.parts[0]!.slides[0]!.lines[0] = "Утро встаёт над тихой горой"));
+    await finish();
+    await open({});
+    await press("Приложить запись");
+    expect(project().songs).toHaveLength(1);
+    expect(lines()).toContain("Утро встаёт над тихой горой");
+    expect(project().songs[0]).toMatchObject({ audio: { name: "запись.mp3" }, check: { text: "given", open: 2 } });
+  });
+
+  test("песню удалили, пока слушалась её запись: в наборе остались запись и текст, сама песня не вернулась", async () => {
+    const finish = await leaveListening();
+    edit((p) => void (p.songs = []));
+    await finish();
+    await open({});
+    expect(project().songs).toEqual([]);
+    expect(rows()[0]!.textContent).toMatch(/Готовый текст, 7\sстрок/);
+    await press("Создать слайды");
+    expect(project().songs.map(songTitle)).toEqual(["Песня рассвета"]);
+    expect(lines()).toContain("Ты на моей стороне всегда");
   });
 });
 

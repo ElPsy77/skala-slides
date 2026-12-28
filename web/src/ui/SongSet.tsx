@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowUp, AudioLines, Check, FileText, MoreHorizontal, Pencil, Trash2, Unlink2, X } from "lucide-react";
 import { useState } from "react";
 import { parseLyrics, splitSongs } from "../core/lyrics";
-import { fromText, join, move, type SetItem, split, stepOf, textOf, titleOf, toCheck, twins } from "../core/set";
+import { fromText, join, move, type SetItem, songFor, split, stepOf, textOf, titleOf, toCheck, twins } from "../core/set";
 import type { Project } from "../core/types";
 import { type Live, useSet } from "../state/set";
 import { Button, Menu, type MenuItem } from "./bits";
@@ -15,7 +15,7 @@ const linesIn = (text: string) => parseLyrics(text).parts.reduce((n, p) => n + p
 /** Название или хотя бы первая строка. */
 export const nameOf = (x: SetItem) => titleOf(x) || x.review?.title || (x.text ? parseLyrics(x.text).parts[0]?.lines[0] : "") || x.copying || "Песня без названия";
 
-export const several = (x: SetItem) => (x.text && !x.whole && !x.audio && !x.review ? splitSongs(x.text) : []);
+export const several = (x: SetItem) => (x.text && !x.whole && !x.audio && !x.review && !x.song ? splitSongs(x.text) : []);
 
 function State({ x, live, rules }: { x: SetItem; live: Live | undefined; rules: Project }) {
   const step = stepOf(x);
@@ -59,7 +59,7 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
   const busy = step === "copy" || step === "listen";
   const parts = several(x);
   const name = nameOf(x);
-  const own = !!x.review?.song; // песня уже в презентации, к ней приложили запись
+  const own = !!songFor(x, rules); // песня уже в презентации, к ней прикладывают запись: название и текст правят там
   /** Пока человек печатает, в поле ровно то, что он набрал, даже если там пусто. */
   const [typed, setTyped] = useState<string | null>(null);
   const rename = (title: string) => {
@@ -81,7 +81,7 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
     <li className={`set-row ${busy ? "busy" : ""}`} aria-label={`Песня ${index + 1}: ${name}`}>
       <span className="no">{index + 1}</span>
       <div className="about">
-        <input className="deck-title" value={typed ?? (x.title || titleOf(x))} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => rename(e.target.value)} onBlur={() => setTyped(null)} />
+        <input className="deck-title" value={typed ?? (x.title || titleOf(x))} readOnly={own} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => rename(e.target.value)} onBlur={() => setTyped(null)} />
         <div className="sources">
           {x.audio || x.copying
             ? <span className="source"><AudioLines size={15} />{x.audio && !x.copying ? `${x.audio.name}, ${clock(x.audio.duration)}` : x.copying}</span>

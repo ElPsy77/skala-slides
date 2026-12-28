@@ -7,10 +7,10 @@ import { isLanguage, type Language } from "./languages";
 import { draftToText, parseLyrics } from "./lyrics";
 import { titleFromFile } from "./names";
 import { readAudio, readWords, uid } from "./project";
-import { applyReview, doubts, readReview, type Review, reviewFromDraft, reviewToDraft, timeline } from "./review";
+import { applyReview, doubts, readReview, type Review, reviewFromDraft, reviewFromSong, reviewToDraft, timeline } from "./review";
 import { draftFromWords } from "./song";
 import { normalize } from "./text";
-import type { Project, SongAudio, Word } from "./types";
+import type { Project, Song, SongAudio, Word } from "./types";
 
 export interface SetItem {
   id: string;
@@ -22,6 +22,9 @@ export interface SetItem {
   /** Готовый текст, как его дал человек. */
   text?: string;
   textFile?: string;
+  /** Запись прикладывают к песне, которая уже есть в презентации. Текст той песни живёт в презентации, там его могут править,
+   *  пока запись слушается. Здесь он лежит на случай, если песню удалят. */
+  song?: string;
   /** Похоже на несколько песен, но человек сказал, что это одна. */
   whole?: boolean;
   /** На каком языке слушать и отделять ли голос: ответ человека. */
@@ -43,11 +46,16 @@ export type Step = "copy" | "wait" | "listen" | "ready" | "empty";
 export const fromAudio = (audio: SongAudio): SetItem => ({ id: uid(), title: "", audio });
 export const fromText = (text: string, { file = "" } = {}): SetItem => ({ id: uid(), title: "", text, ...(file && { textFile: file }) });
 
+/** К песне из презентации приложат запись song. */
+export const forSong = (song: Song): SetItem => ({ ...fromText(draftToText(reviewToDraft(reviewFromSong(song)))), title: song.title, song: song.id });
+/** Песня презентации, к которой прикладывают запись. Нет её: удалили, и в наборе это обычная песня. */
+export const songFor = (x: SetItem, p: Partial<Pick<Project, "songs">>): Song | undefined => (x.song ? p.songs?.find((s) => s.id === x.song) : undefined);
+
 export function stepOf(x: SetItem): Step {
   if (x.copying) return "copy";
   if (x.job) return "listen";
-  // Запись не далась, а текст есть: слайды из него сделать можно.
-  if (x.audio && !x.words && !(x.problem && x.text?.trim())) return "wait";
+  // Запись не далась, а текст есть: слайды из него сделать можно. Если они уже не сделаны.
+  if (x.audio && !x.words && !(x.problem && x.text?.trim() && !x.song)) return "wait";
   return x.words || x.review || x.text?.trim() ? "ready" : "empty";
 }
 
@@ -56,18 +64,23 @@ export const titleOf = (x: SetItem): string => x.title.trim() || (x.text && pars
 /** Текст песни вместе с правками, которые человек сделал на проверке. */
 export const textOf = (x: SetItem): string => (x.text !== undefined && x.review ? draftToText(reviewToDraft(x.review)) : (x.text ?? ""));
 
-const made = new WeakMap<SetItem, Review>();
+type Rules = Pick<Project, "maxChars"> & Partial<Pick<Project, "songs">>;
+
+const made = new WeakMap<SetItem, { song: Song | undefined; review: Review }>();
 /** Черновик проверки. Есть готовый текст: на слайды пойдёт он, а услышанное нужно только для сверки. null: песню ещё не слушали. */
-export function reviewOf(x: SetItem, rules: Pick<Project, "maxChars">): Review | null {
+export function reviewOf(x: SetItem, rules: Rules): Review | null {
   if (x.review) return x.review;
   if (stepOf(x) !== "ready") return null;
-  let r = made.get(x);
-  if (!r) {
-    const extra = { title: titleOf(x), ...(x.audio && { audio: x.audio }), ...(x.words && { words: x.words }) };
-    r = x.text?.trim() ? reviewFromDraft(parseLyrics(x.text), { ...extra, given: true }) : reviewFromDraft(draftFromWords(x.words ?? [], rules.maxChars), extra);
-    made.set(x, r);
-  }
-  return r;
+  const song = songFor(x, rules);
+  const was = made.get(x);
+  if (was && was.song === song) return was.review;
+  const heard = { ...(x.audio && { audio: x.audio }), ...(x.words && { words: x.words }) };
+  const extra = { title: titleOf(x), ...heard };
+  const review = song ? { ...reviewFromSong(song), ...heard, given: true }
+    : x.text?.trim() ? reviewFromDraft(parseLyrics(x.text), { ...extra, given: true })
+    : reviewFromDraft(draftFromWords(x.words ?? [], rules.maxChars), extra);
+  made.set(x, { song, review });
+  return review;
 }
 
 export interface ToCheck {
@@ -91,7 +104,7 @@ export function leftIn(r: Review): ToCheck {
   }
   return n;
 }
-export function toCheck(x: SetItem, rules: Pick<Project, "maxChars">): ToCheck {
+export function toCheck(x: SetItem, rules: Rules): ToCheck {
   const r = reviewOf(x, rules);
   return r ? leftIn(r) : { open: 0, unsure: 0, stranger: false };
 }
@@ -118,7 +131,7 @@ export function heard(x: SetItem, words: Word[]): void {
   delete x.job;
   delete x.problem;
   delete x.checked;
-  if (x.review && (x.review.song || x.text?.trim())) x.review = withRecord(x.review, x);
+  if (x.review && x.text?.trim()) x.review = withRecord(x.review, x);
   else delete x.review;
 }
 
@@ -179,14 +192,16 @@ export function remove(items: SetItem[], id: string): void {
   if (i >= 0) items.splice(i, 1);
 }
 
-/** Готовые песни набора становятся песнями презентации, в том же порядке. after: после какой поставить; null: в конец. */
+/** Готовые песни набора становятся песнями презентации, в том же порядке. after: после какой поставить; null: в конец.
+ *  Запись к песне, которая там уже есть, ложится в неё: ни места, ни текста это не меняет. */
 export function addAll(p: Project, items: SetItem[], after: string | null): string[] {
   let last = after;
   return items.flatMap((x) => {
     const r = reviewOf(x, p);
     if (!r) return [];
-    last = applyReview(p, r, { after: last, open: leftIn(r).open });
-    return [last];
+    const id = applyReview(p, r, { after: last, open: leftIn(r).open });
+    if (!r.song) last = id;
+    return [id];
   });
 }
 
@@ -205,7 +220,7 @@ export function readSet(data: unknown): SetItem[] {
     const item: SetItem = {
       id: x.id, title: text(x.title) ?? "",
       ...(audio && { audio }), ...(text(x.text) !== undefined && { text: text(x.text)! }), ...(text(x.textFile) && { textFile: text(x.textFile)! }),
-      ...(isLanguage(x.language) && { language: x.language }), ...(x.separate === true && { separate: true }),
+      ...(text(x.song) && { song: text(x.song)! }), ...(isLanguage(x.language) && { language: x.language }), ...(x.separate === true && { separate: true }),
       ...(audio && text(x.job) && { job: text(x.job)! }), ...(words.length > 0 && { words }), ...(review && { review }),
       ...(x.checked === true && { checked: true }), ...(x.whole === true && { whole: true }), ...(problem && { problem }),
     };

@@ -4,8 +4,8 @@ import { ArrowLeft, AudioLines, FileAudio, FilePlus2, FileText, Link2, X } from 
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { languageNote } from "../core/languages";
 import { uid } from "../core/project";
-import { applyReview, type Review, reviewFromSong } from "../core/review";
-import { addAll, fromText, giveText, join, leftIn, remove, reviewOf, type SetItem, split, stepOf, textOf } from "../core/set";
+import type { Review } from "../core/review";
+import { addAll, forSong, fromText, giveText, join, remove, reviewOf, type SetItem, songFor, split, stepOf, textOf } from "../core/set";
 import { api, type Status } from "../state/api";
 import { deckOf, useEditor } from "../state/editor";
 import { AUDIO_ACCEPT, TEXT_ACCEPT } from "../state/files";
@@ -14,6 +14,7 @@ import { type Ask, useSet } from "../state/set";
 import { toast } from "../state/toasts";
 import { Button, Dialog, IconButton } from "./bits";
 import { LanguageDialog } from "./Language";
+import { OwnReview } from "./OwnReview";
 import { ReviewScreen } from "./Review";
 import { ModelNotice } from "./Setup";
 import "./song.css";
@@ -24,7 +25,7 @@ import { slides, songs as howMany } from "./words";
 export interface Start {
   file?: File;
   files?: File[];
-  /** Песня, которая уже есть в презентации: проверить её, а с файлом приложить к ней запись. */
+  /** Песня, которая уже есть в презентации: сверить её, а с файлом сначала приложить к ней запись. */
   song?: string;
   /** Новые песни встанут после этой. */
   after?: string;
@@ -40,11 +41,8 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
   const notes = useSet((s) => s.notes);
   const set = useSet.getState();
   const brought = start.files ?? (start.file ? [start.file] : []);
-  /** Проверяем песню прямо из презентации, набор тут ни при чём. */
-  const [own] = useState<Review | null>(() => {
-    const song = project.songs.find((s) => s.id === start.song);
-    return song && !brought.length ? reviewFromSong(song) : null;
-  });
+  /** Сверяем песню, которая уже в презентации: её номер. */
+  const [own, setOwn] = useState(() => (!brought.length && project.songs.some((s) => s.id === start.song) ? start.song! : ""));
   const [opened, setOpened] = useState<{ id: string; start: Review; n: number } | null>(null);
   const [asking, setAsking] = useState(nothing);
   const [separate, setSeparate] = useState(false);
@@ -64,9 +62,15 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
   useMarkDoing("song", items.some((x) => ["copy", "listen"].includes(stepOf(x))));
 
   const openItem = (id: string) => {
+    const { edit, project } = useEditor.getState();
     const x = find(id);
-    const r = x && reviewOf(x, project);
-    if (r) setOpened({ id, start: r, n: ++count.current });
+    const r = x && reviewOf(x, project!);
+    if (!r) return;
+    if (!r.song) return setOpened({ id, start: r, n: ++count.current });
+    // Эта песня уже в презентации, в наборе лежала только запись к ней. Прикладываем её и сверяем песню на месте.
+    edit((p) => void addAll(p, [x], null));
+    set.change((d) => remove(d, id));
+    setOwn(r.song);
   };
 
   /** Добавляет файлы. Запись на месте: спрашиваем о языке, и только ответ начинает распознавание. */
@@ -98,13 +102,14 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     if (begun.current) return;
     begun.current = true;
     set.open(project.id);
+    // Песню тем временем удалили: запись и текст остаются в наборе обычной песней.
+    set.change((d) => { for (const x of d) if (!songFor(x, project)) delete x.song; });
     look();
     if (!brought.length) return;
     const song = project.songs.find((s) => s.id === start.song);
     if (!song) return void add(set.addFiles(brought));
-    // К песне из презентации приложили запись. Текст остаётся её собственным.
-    const id = useSet.getState().items.find((x) => x.review?.song === song.id)?.id ?? uid();
-    if (!find(id)) set.change((d) => void d.push({ id, title: song.title, review: { ...reviewFromSong(song), given: true } }));
+    const id = useSet.getState().items.find((x) => x.song === song.id)?.id ?? uid();
+    if (!find(id)) set.change((d) => void d.push({ ...forSong(song), id }));
     void add(set.addFiles(brought.slice(0, 1), id)).then(() => { if (!find(id)?.audio) set.remove(id); });
   }, []);
   useEffect(() => () => useSet.getState().save(), []);
@@ -121,29 +126,25 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     setAsking(nothing);
     if (given.trim()) set.change((d) => { const x = d.find((i) => i.id === first!.id); if (x) giveText(x, given); });
     const all = useSet.getState().items;
-    if (all.length === 1 || find(first!.id)?.review?.song) setAwaited({ id: first!.id, words: find(first!.id)?.words });
+    if (all.length === 1 || find(first!.id)?.song) setAwaited({ id: first!.id, words: find(first!.id)?.words });
     void set.listen(asks);
   };
 
-  const finish = (made: string[], updated: boolean) => {
-    const { select } = useEditor.getState();
-    const deck = deckOf(useEditor.getState().project!).filter((s) => s.type === "lyrics" && made.includes(s.songId));
-    if (deck[0] && !updated) select(deck[0].key);
-    const left = useSet.getState().items.length;
-    toast(updated ? "Слайды обновлены" : `Готово: ${made.length > 1 ? `${howMany(made.length)}, ` : ""}${slides(deck.length)}${left ? `. В наборе осталось: ${howMany(left)}` : ""}`);
-    onClose();
-  };
   /** Песни набора уходят в презентацию одним шагом отмены. */
   const create = (ids: string[]) => {
+    const { edit, project, select } = useEditor.getState();
     const list = useSet.getState().items.filter((x) => ids.includes(x.id));
-    const updated = list.every((x) => x.review?.song);
-    const made = useEditor.getState().edit((p) => addAll(p, list, start.after ?? null));
+    const made = edit((p) => addAll(p, list, start.after ?? null)).filter((id) => !project!.songs.some((s) => s.id === id));
     set.change((d) => ids.forEach((id) => remove(d, id)));
-    finish(made, updated);
+    const deck = deckOf(useEditor.getState().project!).filter((s) => s.type === "lyrics" && made.includes(s.songId));
+    if (deck[0]) select(deck[0].key);
+    const left = useSet.getState().items.length;
+    toast(`${made.length ? `Готово: ${made.length > 1 ? `${howMany(made.length)}, ` : ""}${slides(deck.length)}` : "Запись приложена к песне"}${left ? `. В наборе осталось: ${howMany(left)}` : ""}`);
+    onClose();
   };
 
   /** Записи набора, к которым ещё не приложили текст. */
-  const loose = (id: string) => items.filter((x) => x.id !== id && x.audio && x.text === undefined && !x.review?.song);
+  const loose = (id: string) => items.filter((x) => x.id !== id && x.audio && x.text === undefined);
   const record = (id: string) => (loose(id).length ? setWindow({ what: "record", id }) : pick(id, AUDIO_ACCEPT));
   const chosen = (files: File[]) => {
     const to = target.current;
@@ -155,19 +156,13 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
   const chooser = <input ref={picker} type="file" hidden multiple accept={`${AUDIO_ACCEPT},${TEXT_ACCEPT}`} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; chosen(files); }} />;
   const windows = window_?.what === "text" ? textWindow(window_.id) : window_?.what === "record" ? recordWindow(window_.id) : null;
 
-  if (own) {
-    const done = (r: Review) => {
-      const id = useEditor.getState().edit((p) => applyReview(p, r, { open: leftIn(r).open }));
-      finish([id], true);
-    };
-    return <div className="song-screen"><ReviewScreen start={own} done="Обновить слайды" onChange={() => {}} onDone={done} onBack={onClose} /></div>;
-  }
+  // Пришли из редактора: туда и возвращаемся. Открыли из набора: остальные песни ждут там.
+  if (own) return <div className="song-screen"><OwnReview id={own} onClose={() => (start.song || !items.length ? onClose() : setOwn(""))} /></div>;
 
   if (opened) {
     const x = items.find((i) => i.id === opened.id);
     const next = items.find((i) => i.id !== opened.id && !i.checked && stepOf(i) === "ready");
-    const updating = !!opened.start.song;
-    const alone = items.length === 1 || updating;
+    const alone = items.length === 1;
     const done = (r: Review) => {
       set.change((d) => { const i = d.find((y) => y.id === opened.id); if (i) Object.assign(i, { review: r, title: r.title, checked: true }); });
       if (alone) return create([opened.id]);
@@ -183,11 +178,11 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     return (
       <div className="song-screen">
         <ReviewScreen
-          key={`${opened.id}:${opened.n}`} start={opened.start} done={updating ? "Обновить слайды" : alone ? "Создать слайды" : next ? `Дальше: «${nameOf(next)}»` : "Готово"}
+          key={`${opened.id}:${opened.n}`} start={opened.start} done={alone ? "Создать слайды" : next ? `Дальше: «${nameOf(next)}»` : "Готово"}
           onChange={(r) => set.draft(opened.id, r)} onDone={done} onBack={() => { set.save(); setOpened(null); }}
-          {...(canListen && !updating && { onAgain: () => { setOpened(null); setSeparate(!!x.separate); setAsking([opened.id]); } })}
-          {...(x?.audio && x.words && !updating && { onWords: words, onText: () => setWindow({ what: "text", id: opened.id }) })}
-          {...(x && !x.audio && !updating && status?.asr?.ready && { onRecord: () => record(opened.id) })}
+          {...(canListen && { onAgain: () => { setOpened(null); setSeparate(!!x.separate); setAsking([opened.id]); } })}
+          {...(x?.audio && x.words && { onWords: words, onText: () => setWindow({ what: "text", id: opened.id }) })}
+          {...(x && !x.audio && status?.asr?.ready && { onRecord: () => record(opened.id) })}
         />
         {chooser}
         {windows}
@@ -204,7 +199,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     };
     return (
       <TextDialog
-        name={nameOf(x)} text={textOf(x)} free={x.text === undefined ? items.filter((i) => i.id !== id && i.text !== undefined && !i.audio) : []} onClose={() => setWindow(null)}
+        name={nameOf(x)} text={textOf(x)} free={x.text === undefined ? items.filter((i) => i.id !== id && i.text !== undefined && !i.audio && !i.song) : []} onClose={() => setWindow(null)}
         onPick={(from) => { set.change((d) => join(d, id, from)); after(); }}
         onSave={(value, file) => { if (value !== textOf(x)) set.change((d) => { const i = d.find((y) => y.id === id); if (i) giveText(i, value, file || undefined); }); after(); }}
       />
@@ -229,7 +224,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
   const good = items.filter((x) => stepOf(x) === "ready");
   const busy = items.filter((x) => ["copy", "listen"].includes(stepOf(x)));
   const [only] = items;
-  const recordings = asking.flatMap((id) => { const x = find(id); return x?.audio ? [{ id, name: x.audio.name, duration: x.audio.duration, text: x.text !== undefined || !!x.review?.song }] : []; });
+  const recordings = asking.flatMap((id) => { const x = find(id); return x?.audio ? [{ id, name: x.audio.name, duration: x.audio.duration, text: x.text !== undefined }] : []; });
   const hover = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault(); // и dragenter, и dragover: почему оба, сказано в Home.tsx
@@ -309,7 +304,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
           </span>
           {busy.length > 1 && <Button kind="quiet" onClick={() => set.stopAll()}><X size={16} />Остановить все</Button>}
           {waiting.length > 0 && <Button kind={early || !good.length ? "primary" : "plain"} disabled={ready === false} onClick={() => { setSeparate(false); setAsking(waiting.map((x) => x.id)); }}>{waiting.length === 1 ? "Распознать" : `Распознать ${howMany(waiting.length)}`}</Button>}
-          {good.length > 0 && <Button kind={early ? "plain" : "primary"} onClick={() => create(good.map((x) => x.id))}>{good.length === 1 ? "Создать слайды" : `Создать слайды: ${howMany(good.length)}`}</Button>}
+          {good.length > 0 && <Button kind={early ? "plain" : "primary"} onClick={() => create(good.map((x) => x.id))}>{good.every((x) => songFor(x, project)) ? "Приложить запись" : good.length === 1 ? "Создать слайды" : `Создать слайды: ${howMany(good.length)}`}</Button>}
         </footer>
       )}
       {over && items.length > 0 && <div className="drop-here"><p>Отпустите файлы: каждая запись и каждый текст станут песней набора</p></div>}

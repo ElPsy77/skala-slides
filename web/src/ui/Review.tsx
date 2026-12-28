@@ -1,6 +1,6 @@
 import { type Draft, produce } from "immer";
 import { ArrowLeft, AudioLines, Check, ChevronDown, Combine, FileText, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
-import { type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { compare } from "../core/check";
 import { History } from "../core/history";
 import { KIND_NAMES } from "../core/labels";
@@ -50,7 +50,7 @@ function useSinging(player: Player | null, line: { s?: number; e?: number }): bo
 
 function Line({ line, text, marks, player }: { line: TimedPart["lines"][number]; text: string; marks: { from: number; to: number }[]; player: Player | null }) {
   const singing = useSinging(player, line);
-  const pieces: React.ReactNode[] = [];
+  const pieces: ReactNode[] = [];
   let at = 0;
   for (const m of marks) {
     pieces.push(text.slice(at, m.from), <mark key={m.from}>{text.slice(m.from, m.to)}</mark>);
@@ -165,6 +165,8 @@ interface ReviewProps {
   start: Review;
   /** Что сделает главная кнопка. */
   done: string;
+  /** Отметка о сохранении, если правки сохраняются сами. */
+  mark?: ReactNode;
   onChange: (r: Review) => void;
   onDone: (r: Review) => void;
   onBack: () => void;
@@ -177,7 +179,7 @@ interface ReviewProps {
   onWords?: () => void;
 }
 
-export function ReviewScreen({ start, done, onChange, onDone, onBack, onAgain, onRecord, onText, onWords }: ReviewProps) {
+export function ReviewScreen({ start, done, mark, onChange, onDone, onBack, onAgain, onRecord, onText, onWords }: ReviewProps) {
   const { review, edit, step } = useUndoable(start, onChange);
   const compared = !!review.given && !!review.words?.length;
   const [mode, setMode] = useState<"check" | "text">(compared ? "check" : "text");
@@ -228,6 +230,7 @@ export function ReviewScreen({ start, done, onChange, onDone, onBack, onAgain, o
         <IconButton label="Назад" onClick={onBack}><ArrowLeft size={18} /></IconButton>
         <input className="deck-title" value={review.title} placeholder="Название песни" aria-label="Название песни" onChange={(e) => edit((r) => void (r.title = e.target.value), "title")} />
         {compared && <Segmented<"check" | "text"> label="Что показать" value={mode} onChange={setMode} options={[{ value: "check", label: "Сверка с записью" }, { value: "text", label: "Текст по частям" }]} />}
+        {mark}
         <span className="grow" />
         {onRecord && <Button className="again-button" onClick={onRecord} title="Приложить запись и сверить с ней текст"><AudioLines size={16} /><span>Сверить с записью</span></Button>}
         {onText && !compared && <Button className="again-button" onClick={onText} title="Вставить готовый текст и сверить его с записью"><FileText size={16} /><span>Сверить с готовым текстом</span></Button>}

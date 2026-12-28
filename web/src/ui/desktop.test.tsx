@@ -7,6 +7,7 @@ import { api, download, type Setup, type Status } from "../state/api";
 import type { Updates } from "../state/desktop";
 import { useEditor } from "../state/editor";
 import { useDoing } from "../state/leaving";
+import { setKey, useSet } from "../state/set";
 import { useToasts } from "../state/toasts";
 import { DesktopHost, newsText } from "./Desktop";
 import { Home } from "./Home";
@@ -219,6 +220,20 @@ test("крестик сохраняет правки и закрывает пр�
   await vi.waitFor(() => expect(asked("quit").length).toBe(1));
   expect(calls[0]![0]).toBe("closing");
   expect(saved).toEqual(["Правка перед закрытием"]);
+});
+
+test("крестик сразу после правки в наборе песен: последние буквы записаны", async () => {
+  useSet.getState().open("p1");
+  const id = useSet.getState().addText("Утро встаёт над горой");
+  useSet.getState().draft(id, { title: "Песня рассвета", accepted: [], order: [{ id: "o", part: "p" }], parts: [{ id: "p", kind: "verse", text: "Утро встаёт над рекой" }] });
+  let kept = "";
+  answers.quit = () => void (kept = localStorage.getItem(setKey("p1")) ?? "");
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1));
+  expect(kept).toContain("Утро встаёт над рекой");
+  delete answers.quit;
+  useSet.getState().close();
 });
 
 test("во время показа крестик не гасит экран зала без вопроса", async () => {

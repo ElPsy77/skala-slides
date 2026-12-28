@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, Check, ChevronDown, CloudOff, Download, History, LoaderCircle, MonitorPlay, Play, Redo2, Undo2 } from "lucide-react";
+import { AppWindow, ArrowLeft, ChevronDown, Download, History, MonitorPlay, Play, Redo2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readProject } from "../core/project";
 import { api, errorText } from "../state/api";
@@ -17,19 +17,12 @@ import { ConflictDialog, ExportDialog, VersionsDialog } from "./dialogs";
 import "./editor.css";
 import { askScreens, knowScreens, launch, openHall, twoScreens, type Way, wayToShow } from "./launch";
 import { DeskHost } from "./Operator";
+import { SaveMark } from "./SaveMark";
 import { ShowHost } from "./Show";
 import { Stage } from "./Stage";
 import { TextPanel } from "./TextPanel";
 
 type Tab = "text" | "view" | "style";
-
-function SaveMark() {
-  const saving = useEditor((s) => s.saving);
-  const problem = useEditor((s) => s.problem);
-  if (saving === "offline" || saving === "error") return <span className="save bad" title={problem} role="alert"><CloudOff size={16} /><span>{saving === "offline" ? "Программа закрыта, правки в браузере" : "Не сохранилось, пробую снова"}</span></span>;
-  if (saving === "saved") return <span className="save"><Check size={16} /><span>Сохранено</span></span>;
-  return <span className="save"><LoaderCircle size={16} className="spin" /><span>Сохраняю</span></span>;
-}
 
 export function Editor({ id }: { id: string }) {
   const project = useEditor((s) => s.project);

@@ -190,3 +190,44 @@ describe("незаконченный набор", () => {
     expect(x!.text).toBe(A);
   });
 });
+
+describe("запись к песне, которая уже есть в презентации", () => {
+  const deck = () => produce(newProject(), (p) => {
+    for (const title of ["Первая", "Вторая"]) applyReview(p, { ...s.reviewOf(s.fromText(A), rules)!, title });
+  });
+  const attached = (p: ReturnType<typeof deck>): s.SetItem => ({ ...s.forSong(p.songs[0]!), audio: audio("запись.mp3"), words: voice(SUNG.replaceAll("горой", "рекой")) });
+
+  test("текст берём из презентации, какой он сейчас, а не каким был, когда прикладывали запись", () => {
+    const p = deck();
+    const x = attached(p);
+    const later = produce(p, (d) => void (d.songs[0]!.parts[0]!.slides[0]!.lines[0] = "Утро встаёт над морем"));
+    expect(s.reviewOf(x, p)!.parts[0]!.text).toContain("над горой");
+    expect(s.reviewOf(x, later)!.parts[0]!.text).toContain("над морем");
+    expect(s.reviewOf(x, later)).toMatchObject({ song: p.songs[0]!.id, given: true, audio: { name: "запись.mp3" } });
+  });
+  test("запись ложится в эту песню, а новые песни набора встают своим чередом", () => {
+    const p = deck();
+    const x = attached(p);
+    const after = produce(p, (d) => void s.addAll(d, [s.fromText("В\n\nРаз\n\nДва"), x, s.fromText("Г\n\nТри\n\nЧетыре")], null));
+    expect(after.songs.map(songTitle)).toEqual(["Первая", "Вторая", "В", "Г"]);
+    expect(after.songs[0]).toMatchObject({ audio: { name: "запись.mp3" }, check: { text: "given", open: 1 } });
+    expect(after.songs[0]!.parts).toEqual(p.songs[0]!.parts);
+  });
+  test("песню удалили: остаются запись и текст, какой она была", () => {
+    const p = deck();
+    const x = attached(p);
+    const without = { ...p, songs: p.songs.slice(1) };
+    const r = s.reviewOf(x, without)!;
+    expect(r).not.toHaveProperty("song");
+    expect(r.title).toBe("Первая");
+    expect(r.parts[0]!.text).toContain("над горой");
+  });
+  test("запись не далась: слушать её заново, а не делать из текста вторую такую же песню", () => {
+    const { words: _, ...x } = attached(deck());
+    expect(s.stepOf({ ...x, problem: "Голос в записи не найден." })).toBe("wait");
+  });
+  test("после закрытой страницы помнит, к какой песне запись", () => {
+    const x = attached(deck());
+    expect(s.readSet(JSON.parse(JSON.stringify([x])))).toEqual([x]);
+  });
+});

@@ -221,6 +221,18 @@ async function scenario(browser) {
     await page.unroute("**/api/transcribe");
     step("запись и готовый текст: расхождение показано, на слайдах слова человека");
 
+    // Сверяют и потом, в готовой презентации. Вкладку закрываем сразу после решения, пока автосохранение ещё ждёт паузы.
+    const tab = await page.context().newPage();
+    await tab.goto(page.url(), { waitUntil: "networkidle" });
+    await tab.getByRole("button", { name: "Сверить с записью: 1 место", exact: true }).click();
+    await tab.getByRole("button", { name: "Взять из записи", exact: true }).click();
+    await Promise.all([tab.waitForEvent("close"), tab.close({ runBeforeUnload: true })]);
+    await page.reload({ waitUntil: "networkidle" });
+    await areas.first().waitFor();
+    assert.match((await texts()).join("\n"), /Завтра дорога нас зовёт/, "решение по сверке пропало вместе с вкладкой");
+    await button("Сверить с записью").waitFor();
+    step("сверка готовой песни: вкладку закрыли сразу после решения, оно на месте");
+
     if (song) {
       await page.goto(site, { waitUntil: "networkidle" });
       await page.locator('input[type="file"]').first().setInputFiles(song);
