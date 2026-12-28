@@ -30,7 +30,7 @@ ${banner("Скачать «Скалу»", "Последняя проверенн
   </div></section>
   <section class="block" id="check"><h2>Контрольная сумма</h2><div>
   <p>По ней видно, что файл скачался целым и его не подменили. Откройте PowerShell в папке с файлом и выполните:</p>
-  <pre><code>Get-FileHash .\\Skala-Setup-x64.exe</code></pre>
+  <pre tabindex="0" role="region" aria-label="Команда"><code>Get-FileHash .\\Skala-Setup-x64.exe</code></pre>
   <p>Должно получиться то же, что здесь, большими или маленькими буквами:</p>
   <p class="sum" data-fact="sum">суммы лежат рядом с выпуском, в файле <a href="${REPO}/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
   </div></section>

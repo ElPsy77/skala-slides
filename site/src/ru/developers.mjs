@@ -29,7 +29,7 @@ ${banner("Разработчикам", "Код открыт по лицензи�
   <p class="actions">${button(doc("docs/architecture.md"), "Архитектура на схемах", "dark")}${button(doc("docs/ROADMAP.md"), "План развития")}</p>
   </div></section>
   <section class="block"><h2>Запустить и проверить у себя</h2><div>
-  <pre><code>git clone ${REPO}.git
+  <pre tabindex="0" role="region" aria-label="Команды"><code>git clone ${REPO}.git
 cd skala-slides
 pip install --only-binary=:all: -r server/requirements.txt -r server/requirements-cpu.txt -r server/requirements-dev.txt
 (cd server && python -X utf8 -m pytest)
