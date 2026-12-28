@@ -50,7 +50,8 @@
 | `desktop/` | `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check` из папки `desktop`; собрать (`docs/desktop.md`) и пройти `node desktop/check.mjs <папка установки> <запись>`; версия в браузере работает как раньше |
 | упаковка сервера, `gpu.py`, `supplies.py` | `pytest` и `desktop/check_server.py` на собранном сервере; `gpu.py` ещё и на настоящей видеокарте |
 | обновление, откат, запускатель | то же, что для `desktop/`, и список «Перед словом «готово»» в навыке `secure-auto-updater` |
-| документы | каждая команда выполнена, каждая ссылка открыта |
+| документы | каждая команда выполнена, каждая ссылка открыта; `pytest tests/test_docs.py`, схемы: `node site/diagrams.mjs` |
+| `site/` | `node site/build.mjs`, `node site/check.mjs`; посмотреть страницы глазами на компьютере и на телефоне; поменялся вид программы, снять видео заново (`site/video/README.md`) |
 
 Независимые проверки запускайте одновременно. Полный прогон занимает меньше минуты, поэтому причин его пропускать нет.
 

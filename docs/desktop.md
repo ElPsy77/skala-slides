@@ -1,5 +1,7 @@
 # Настольная версия для Windows
 
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+
 Для тех, кто меняет программу. Как её установить и обновить, написано в [README](../README.md).
 
 ## Коротко
@@ -110,7 +112,7 @@ $env:CARGO_TARGET_DIR = "$env:USERPROFILE\SkalaSlides\build\rust-target"; & "$en
 | --- | --- |
 | подпись, распаковку, загрузку, откат, запускатель | `cargo test --workspace` в папке `desktop` |
 | собранный сервер: библиотеки, форматы звука, распознавание | `python desktop/check_server.py <папка server> <запись> kk` |
-| установленную программу: окно, показ, распознавание, закрытие | `node desktop/check.mjs <папка установки> <запись> kk` |
+| установленную программу: окно, показ, распознавание, закрытие | `node desktop/check.mjs <папка установки> <запись> kk` и, если есть, файл с точным текстом песни: тогда проверяется и сверка |
 | установщик: установка, повторная установка, удаление с галочками и без | `python desktop/check_setup.py <Skala-Setup-x64.exe> <запись> kk` |
 
 `check_setup.py` устанавливает и удаляет по-настоящему, поэтому там, где «Скала» уже стоит, он откажется. Папка данных у него своя, временная: настоящую `SkalaSlides` он не видит и всё за собой убирает, даже если проверка упала.

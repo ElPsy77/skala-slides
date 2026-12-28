@@ -1,5 +1,7 @@
 # Где запускать программу
 
+<a href="https://github.com/ElPsy77/skala-slides" title="Skala Slides на GitHub"><img src="images/github.svg" width="20" height="20" alt="Репозиторий Skala Slides на GitHub"></a> Создатель проекта: [ElPsy77](https://github.com/ElPsy77)
+
 Коротко:
 
 - **Для одной церкви, группы или школы лучше всего обычный компьютер.** Бесплатно, быстро, записи никуда не уходят, интернет на служении не нужен.
