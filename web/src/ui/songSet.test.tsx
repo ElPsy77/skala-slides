@@ -118,6 +118,21 @@ describe("несколько песен", () => {
     expect(project().songs).toEqual([]);
   });
 
+  test("название можно стереть и набрать заново, а оставили пустым: вернётся имя файла", async () => {
+    await open({ files: [file("Первая.txt", TEXT), file("Вторая.txt", TEXT)] });
+    await press("Проверить", rows()[0]);
+    await write(box.querySelector<HTMLInputElement>(".review .deck-title")!, "Не то");
+    await press("Назад");
+    const title = () => rows()[0]!.querySelector("input")!;
+    expect(title().value).toBe("Не то");
+    await write(title(), "");
+    expect(title().value).toBe("");
+    await act(async () => void title().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(title().value).toBe("Первая");
+    await press("Создать слайды: 2 песни");
+    expect(project().songs.map((x) => x.title)).toEqual(["Первая", "Вторая"]);
+  });
+
   test("новые песни встают после выбранной", async () => {
     useEditor.getState().edit((p) => { for (const t of ["А\n\nРаз\n\nДва", "Б\n\nТри\n\nЧетыре"]) p.songs.push(songFromDraft(parseLyrics(t), p)); });
     await open({ files: [file("Между.txt", TEXT)], after: project().songs[0]!.id });

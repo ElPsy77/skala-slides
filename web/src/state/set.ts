@@ -52,10 +52,12 @@ interface SetState {
 export const setKey = (project: string) => `skala:set:${project}`;
 /** Здесь версия 1.2.1 держала единственную непроверенную песню. */
 const oldKey = (project: string) => `skala:review:${project}`;
+/** Наборы, которым не хватило места в браузере. Они живут, пока открыта страница. */
+const homeless = new Map<string, string>();
 
 function read(project: string): SetItem[] {
   try {
-    const items = readSet(JSON.parse(localStorage.getItem(setKey(project)) ?? "[]"));
+    const items = readSet(JSON.parse(homeless.get(project) ?? localStorage.getItem(setKey(project)) ?? "[]"));
     const r = readReview(JSON.parse(localStorage.getItem(oldKey(project)) ?? "null"));
     return r ? [...items, { id: uid(), title: r.title, review: r, ...(r.audio && { audio: r.audio }), ...(r.words && { words: r.words }) }] : items;
   } catch {
@@ -79,12 +81,14 @@ export const useSet = create<SetState>()((set, get) => {
     timer = undefined;
     const { project, items } = get();
     if (!project) return;
+    homeless.delete(project);
+    const text = JSON.stringify(items);
     try {
-      if (items.length) localStorage.setItem(setKey(project), JSON.stringify(items));
+      if (items.length) localStorage.setItem(setKey(project), text);
       else localStorage.removeItem(setKey(project));
       localStorage.removeItem(oldKey(project));
     } catch {
-      // Место в браузере кончилось: набор живёт, пока открыта страница.
+      homeless.set(project, text);
     }
   };
   const change = (f: (items: SetItem[]) => void) => {

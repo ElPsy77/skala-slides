@@ -60,6 +60,16 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
   const parts = several(x);
   const name = nameOf(x);
   const own = !!x.review?.song; // песня уже в презентации, к ней приложили запись
+  /** Пока человек печатает, в поле ровно то, что он набрал, даже если там пусто. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const rename = (title: string) => {
+    setTyped(title);
+    change((d) => {
+      const i = d.find((y) => y.id === x.id)!;
+      i.title = title;
+      if (i.review) i.review.title = titleOf(i);
+    });
+  };
   const actions: MenuItem[] = [
     { label: "Выше", icon: <ArrowUp size={16} />, disabled: index === 0, run: () => change((d) => move(d, index, index - 1)) },
     { label: "Ниже", icon: <ArrowDown size={16} />, disabled: index === count - 1, run: () => change((d) => move(d, index, index + 1)) },
@@ -71,7 +81,7 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
     <li className={`set-row ${busy ? "busy" : ""}`} aria-label={`Песня ${index + 1}: ${name}`}>
       <span className="no">{index + 1}</span>
       <div className="about">
-        <input className="deck-title" value={x.title || titleOf(x)} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => change((d) => { const i = d.find((y) => y.id === x.id); if (i) { i.title = e.target.value; if (i.review) i.review.title = e.target.value; } })} />
+        <input className="deck-title" value={typed ?? (x.title || titleOf(x))} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => rename(e.target.value)} onBlur={() => setTyped(null)} />
         <div className="sources">
           {x.audio || x.copying
             ? <span className="source"><AudioLines size={15} />{x.audio && !x.copying ? `${x.audio.name}, ${clock(x.audio.duration)}` : x.copying}</span>

@@ -239,6 +239,21 @@ describe("страницу закрыли", () => {
     expect(steps()).toEqual([["Песня рассвета", "ready"]]);
     expect(ops.reviewOf(state().items[0]!, { maxChars: 40 })!.parts[0]!.text).toBe("Утро встаёт");
   });
+  test("в браузере кончилось место: пока страница открыта, набор не теряется", async () => {
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("места нет", "QuotaExceededError"); });
+    await state().addFiles([file("Голос дождя.txt", "Дождь по крыше тихо стучит")]);
+    state().open("p1");
+    expect(steps()).toEqual([["Голос дождя", "ready"]]);
+    state().open("p2");
+    expect(steps()).toEqual([]);
+    state().open("p1");
+    expect(steps()).toEqual([["Голос дождя", "ready"]]);
+    full.mockRestore();
+    state().remove(state().items[0]!.id);
+    state().open("p2");
+    state().open("p1");
+    expect(steps()).toEqual([]);
+  });
   test("набор закончился: в браузере от него ничего не остаётся", async () => {
     await state().addFiles([file("Текст.txt", "Раз")]);
     window.dispatchEvent(new Event("pagehide"));
