@@ -1,5 +1,5 @@
 import song from "../song.json" with { type: "json" };
-import { button, github, INSTALLER, REPO, ridge, shot } from "../layout.mjs";
+import { AUTHOR, button, github, INSTALLER, REPO, ridge, shot } from "../layout.mjs";
 import { hills } from "../ridge.mjs";
 
 const hill = hills(song.peaks, 120);
@@ -73,6 +73,7 @@ ${chapter("night", "Показывает слова залу, а вам пуль
     <h2>Попробуйте на своей песне</h2>
     <p class="actions">${button(INSTALLER, "Скачать для Windows", "dark")}<a class="more" href="/download/">Как установить и что скажет Windows</a></p>
     <p data-release>Последняя проверенная версия, для Windows 11.</p>
+    <p>Создатель проекта: <a href="${AUTHOR}">ElPsy77</a>. Исходный код открыт на <a href="${REPO}">GitHub</a>.</p>
   </div>
 </section>`,
 };

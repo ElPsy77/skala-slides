@@ -1,6 +1,6 @@
 # Аудит хранения презентаций, 28 декабря 2026
 
-Проверялся файл [`server/skala/storage.py`](../../server/skala/storage.py) версии 1.2.1 (коммит `7c0fcb3`) и всё, через что проходит сохранение: слой API ([`app.py`](../../server/skala/app.py)), запуск ([`launcher.py`](../../server/skala/launcher.py)), редактор ([`editor.ts`](../../web/src/state/editor.ts)).
+Проверялся файл [`server/skala/storage.py`](../../server/skala/storage.py) версии 1.2.1 (коммит `7c0fcb3`) и всё, через что проходит сохранение: слой API ([`app.py`](../../server/skala/app.py)), запуск ([`launcher.py`](../../server/skala/launcher.py)), редактор ([`editor.ts`](../../web/src/state/editor.ts)). Как всё это устроено, показано на [схемах сохранения](../architecture.md#6-сохранение-и-восстановление).
 
 ## Итог
 

@@ -62,7 +62,7 @@ ${head}
 <body class="${look}">
 <a class="skip" href="#main">${w.skip}</a>
 <header class="top">
-  <a class="brand" href="${url.startsWith(`/${lang}/`) ? `/${lang}/` : "/"}" aria-label="${w.home}"><img src="/images/wordmark-milk.svg" alt="" width="118" height="34"></a>
+  <a class="brand" href="${url.startsWith(`/${lang}/`) ? `/${lang}/` : "/"}" aria-label="${w.brand}, ${w.home}"><img src="/images/wordmark-milk.svg" alt="" width="118" height="34"><span>${w.brand}</span></a>
   <button class="menu" type="button" aria-expanded="false" aria-controls="sections" hidden>${w.menu}</button>
   <nav id="sections" aria-label="${w.sections}">${w.nav.map(link).join("")}</nav>
   <span class="top-end">

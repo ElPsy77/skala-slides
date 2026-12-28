@@ -158,10 +158,11 @@ async function everyPage() {
 const anchorsOf = (text) => new Set([...text.matchAll(/^#{1,6} +(.+)$/gm)].map(([, t]) => t.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-")));
 
 async function everyWidth() {
-  await Promise.all([390, 768, 1100, 1920].flatMap((width) => PAGES.map(async (path) => {
+  await Promise.all([360, 500, 768, 1070, 1210, 1920].flatMap((width) => PAGES.map(async (path) => {
     const page = await open(path, { width, height: 800 });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(wide <= 0, `${path} при ширине ${width}: страница шире экрана на ${wide}`);
+    assert.ok(await page.locator("header").evaluate((h) => h.offsetHeight <= 90), `${path} при ширине ${width}: шапка не помещается в строку`);
     await close(page, path);
   })));
   step("ни одна страница не шире экрана: телефон, планшет, ноутбук, большой монитор");
@@ -172,6 +173,8 @@ async function home() {
   const href = (name) => page.locator("main .hero").getByRole("link", { name, exact: true }).getAttribute("href");
   assert.equal(await href("Скачать для Windows"), `${REPO}/releases/latest/download/Skala-Setup-x64.exe`);
   assert.equal(await href("GitHub"), REPO);
+  assert.ok(await page.locator("header").getByText("Skala Slides", { exact: true }).isVisible(), "в шапке нет названия");
+  assert.equal(await page.locator("main").getByRole("link", { name: "ElPsy77", exact: true }).getAttribute("href"), "https://github.com/ElPsy77", "на главной не назван автор");
   for (const [name, title] of [["Посмотреть видеоинструкцию", "Видеоинструкция"], ["Возможности", "Возможности"]]) {
     await page.locator("main .hero").getByRole("link", { name, exact: true }).click();
     assert.equal(await read(page.locator("h1")), title);
