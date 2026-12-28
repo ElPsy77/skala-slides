@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join, relative } from "node:path";
+import { extname, join } from "node:path";
 import { chromium } from "playwright-core";
 
 const dist = process.env.SITE_OUT ?? join(import.meta.dirname, "dist");

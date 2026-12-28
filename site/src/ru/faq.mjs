@@ -1,5 +1,5 @@
 import song from "../song.json" with { type: "json" };
-import { banner, INSTALLER, REPO } from "../layout.mjs";
+import { banner, REPO } from "../layout.mjs";
 import { hills } from "../ridge.mjs";
 
 const TOPICS = [
