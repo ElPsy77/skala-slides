@@ -32,7 +32,7 @@ function relative(html, url) {
 
 /** Короткие предлоги и союзы не остаются в конце строки. Меняем только текст: ни теги, ни скрипты, ни примеры команд. */
 const SHORT = /(^|[\s«(])((?:а|без|в|во|для|до|за|и|из|или|к|ко|на|не|ни|но|о|об|от|по|под|при|с|со|то|у|что|это) )+/giu;
-const tie = (text) => text.replace(SHORT, (m) => (m.startsWith(" ") ? ` ${m.slice(1).replaceAll(" ", "\u00a0")}` : m.replaceAll(" ", "\u00a0"))).replace(/(\d) (?=[а-яё%])/giu, "$1\u00a0");
+const tie = (text) => text.replace(SHORT, (m) => (m.startsWith(" ") ? ` ${m.slice(1).replaceAll(" ", "\u00a0")}` : m.replaceAll(" ", "\u00a0"))).replace(/(\d) (?=[а-яё%])/giu, "$1\u00a0").replace(/Windows (?=\d)/g, "Windows\u00a0");
 const glue = (html) => html.split(/(<script[\s\S]*?<\/script>|<pre[\s\S]*?<\/pre>|<[^>]+>)/).map((part) => (part.startsWith("<") ? part : tie(part))).join("");
 
 rmSync(out, { recursive: true, force: true });

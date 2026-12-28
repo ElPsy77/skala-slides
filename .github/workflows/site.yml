@@ -1,14 +1,21 @@
 name: Сайт
 
 # Собирает и проверяет сайт из папки site, а из main ещё и публикует его на GitHub Pages.
-# Публикацию включает владелец, один раз: Settings → Pages → Source → GitHub Actions. Потом Run workflow на этой странице.
+# Публикацию включает владелец, один раз: Settings → Pages → Source → GitHub Actions.
 # Пока она выключена, задание только проверяет сайт, и ошибкой это не считается.
+#
+# Сайт не обгоняет программу: он рассказывает о версии из main, поэтому сам выходит, когда эту версию выпустили для всех.
+# Нужен раньше: Run workflow на этой странице опубликует его сразу.
 on:
   push:
     branches: [main]
     paths: ["site/**", "docs/**", "*.md", ".github/workflows/site.yml"]
   pull_request:
     paths: ["site/**", "docs/**", "*.md", ".github/workflows/site.yml"]
+  workflow_run: # вышла новая версия программы
+    workflows: [Программа для Windows]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +28,7 @@ concurrency:
 jobs:
   build:
     name: Собрать и проверить сайт
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,31 +48,29 @@ jobs:
         with:
           path: site/dist
 
-  pages:
-    name: Включена ли публикация
+  ready:
+    name: Пора ли публиковать
+    needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     permissions:
+      contents: read
       pages: read
     outputs:
-      on: ${{ steps.ask.outputs.on }}
+      yes: ${{ steps.ask.outputs.yes }}
     steps:
+      - uses: actions/checkout@v7
       - id: ask
+        run: bash site/ready.sh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          kind=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)
-          if [ "$kind" = workflow ]; then
-            echo "on=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice title=Сайт собран, но не опубликован::Публикацию включает владелец: Settings → Pages → Source → GitHub Actions. Потом нажмите здесь Run workflow."
-          fi
+          EVENT: ${{ github.event_name }}
 
   publish:
     name: Опубликовать
-    needs: [build, pages]
-    if: needs.pages.outputs.on == 'true'
+    needs: ready
+    if: needs.ready.outputs.yes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
