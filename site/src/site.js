@@ -11,7 +11,8 @@ if (hero) {
   const QUICK = 2.3; // настоящая часть длится 22 секунды, здесь она пройдёт быстрее
   const SONG = 132.7;
   let now = 0; // какая часть на слайде
-  let run = 0;
+  let run = 0; // номер показа, который сейчас идёт
+  let turns = 0; // номера не повторяются: иначе хвост остановленного показа принял бы новый за себя
   const middle = (i) => (i + 1 < parts.length ? (parts[i].times.at(-1) + parts[i + 1].times[0]) / 2 : 0.985);
   const label = () => (play.textContent = now + 1 < parts.length ? `Дальше: ${parts[now + 1].name}` : "Спеть сначала");
   const at = (share) => range.style.setProperty("--at", `${(share * 100).toFixed(3)}%`);
@@ -47,10 +48,10 @@ if (hero) {
       .finished.then(() => { target.classList.add("in"); word.remove(); }, () => word.remove());
   };
   const sing = (i) => {
-    const id = ++run;
     $$(".fly", hero).forEach((x) => x.remove());
     const spots = write(i);
     if (calm.matches) return settle(i);
+    const id = (run = ++turns);
     slide.classList.add("waiting");
     play.textContent = "Остановить";
     const begin = i ? middle(i - 1) : 0;

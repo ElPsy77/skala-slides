@@ -179,8 +179,13 @@ async function home() {
   }
   const slide = page.locator(".slide");
   assert.match(await read(slide), /Утро встаёт/);
-  await page.locator("[data-play]").click();
-  assert.match(await read(slide), /Радость моя/, "кнопка «Дальше» показывает припев");
+  // Меньше движения: каждое нажатие сразу показывает следующую часть, и так до конца песни.
+  const next = page.locator("[data-play]");
+  for (const first of ["Радость моя", "Вечер укроет", "Радость моя", "Радость моя"]) {
+    await next.click();
+    assert.match(await read(slide), new RegExp(first), `кнопка «Дальше»: ждали «${first}»`);
+  }
+  assert.equal(await read(next), "Спеть сначала");
   await close(page, "главная");
 
   const moving = await open("/", { calm: false });

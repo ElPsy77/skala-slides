@@ -61,7 +61,7 @@ pre { overflow-x: auto; padding: 18px 20px; border-radius: 8px; background: var(
 .who { display: grid; align-content: start; gap: 14px; font-size: 20px; }
 .repo { display: flex; align-items: center; gap: 12px; font-size: 17px; }
 .bottom nav { columns: 3 180px; }
-.bottom nav a { display: block; padding: 5px 0; text-decoration: none; }
+.bottom nav a { display: block; padding: 5px 0; break-inside: avoid; text-decoration: none; }
 .bottom nav a:hover, .bottom nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--ember); }
 .bottom .quiet { grid-column: 1 / -1; max-width: 78ch; }
 
@@ -88,7 +88,7 @@ pre { overflow-x: auto; padding: 18px 20px; border-radius: 8px; background: var(
 .dim { fill: var(--hill); }
 .lit { fill: var(--sand); clip-path: inset(0 calc(100% - var(--at)) 0 0); }
 .head-line { position: absolute; top: -34px; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: var(--ember); }
-.sun { position: absolute; left: 86%; bottom: calc(24% + var(--rise, 0) * 46%); width: clamp(90px, 10vw, 150px); aspect-ratio: 1; border-radius: 50%; background: var(--ember); box-shadow: 0 0 90px 24px rgb(255 138 61 / 0.32); translate: -50% 0; transition: bottom 1.2s ease-out; }
+.sun { position: absolute; left: 86%; bottom: calc(34% + var(--rise, 0) * var(--climb, 46%)); height: 78%; aspect-ratio: 1; border-radius: 50%; background: var(--ember); box-shadow: 0 0 90px 24px rgb(255 138 61 / 0.32); translate: -50% 0; transition: bottom 1.2s ease-out; }
 .fly { position: absolute; z-index: 3; left: 0; top: 0; color: var(--sand); font: 700 17px/1 var(--big); pointer-events: none; will-change: transform, opacity; }
 
 /* --- главы --- */
@@ -182,7 +182,7 @@ pre { overflow-x: auto; padding: 18px 20px; border-radius: 8px; background: var(
   .top-end { gap: 14px; }
   .stage, .pair { grid-template-columns: minmax(0, 1fr); }
   .hero { min-height: 0; }
-  .range { margin-top: 30px; }
+  .range { margin-top: 30px; --climb: 14%; } /* выше солнце легло бы на подпись под слайдом */
   .board { grid-template-columns: minmax(0, 1fr); }
   .index { position: static; }
   .index ol { display: flex; flex-wrap: wrap; gap: 4px 20px; }
