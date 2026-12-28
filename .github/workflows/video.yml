@@ -1,0 +1,90 @@
+name: Видеоинструкция
+
+# Снимает инструкцию заново: настоящая программа, настоящая модель, своя песня. Нужна, когда поменялся вид программы.
+# Готовое лежит на странице запуска внизу. Куда его положить, написано в site/video/README.md.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["site/video/**", "!site/video/*.md", ".github/workflows/video.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  film:
+    name: Снять
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/SkalaSlides/models
+          key: video-model-${{ hashFiles('server/skala/setup.py') }}
+
+      - name: Инструменты
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends rhvoice rhvoice-russian ffmpeg
+          pip install -q -r server/requirements.txt -r server/requirements-cpu.txt
+          python -m venv film && film/bin/pip install -q -r site/video/requirements.txt
+      - name: Модель
+        run: cd server && python -m skala.setup
+      - name: Песни
+        run: film/bin/python -W ignore site/video/song.py take/songs
+      - name: Что в них слышит модель
+        run: python -X utf8 site/video/listen.py take/songs
+      - name: Съёмка
+        run: |
+          npm ci --prefix site --no-audit --no-fund
+          SKALA_PYTHON="$(which python)" LC_ALL=C.UTF-8 node site/video/record.mjs take
+      - name: Монтаж
+        run: film/bin/python -W ignore site/video/montage.py take
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Съёмка
+          path: |
+            take/out
+            take/song.json
+            take/ошибка.png
+          retention-days: 14
+
+  # Облачному чату готовые файлы не скачать: их хранилище ему закрыто. Поэтому по слову «видео в ветку» в последнем коммите
+  # их кладёт в ту же ветку само задание. Только в claude/…, в main ничего не пишет.
+  keep:
+    name: Положить в ветку
+    needs: film
+    if: startsWith(github.ref, 'refs/heads/claude/') && contains(github.event.head_commit.message, 'видео в ветку')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Съёмка
+          path: film
+      - run: |
+          mkdir -p site/public/videos site/public/images
+          mv film/out/tutorial.* site/public/videos/
+          mv film/out/*.webp site/public/images/
+          mv film/song.json site/src/song.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/public site/src/song.json
+          git commit -m "Видеоинструкция и снимки программы, снятые на GitHub"
+          git push

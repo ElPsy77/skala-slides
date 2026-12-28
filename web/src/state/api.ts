@@ -51,6 +51,12 @@ export interface ProjectCard {
   slideCount: number | null;
   cover: { lines: string[]; style: Style } | null;
 }
+/** Презентация, файл которой не читается. savedAt: когда снята последняя целая копия; null, если копии нет. */
+export interface DamagedCard {
+  id: string;
+  title: string;
+  savedAt: string | null;
+}
 export interface Status {
   app: string;
   version: string;
@@ -84,6 +90,12 @@ export interface Heard {
   separated: boolean;
   seconds: number;
 }
+/** Что услышано в записи в последний раз. Лежит рядом с ней и переживает перезапуск программы. */
+export interface KeptWords {
+  language: string;
+  separate: boolean;
+  words: Word[];
+}
 export interface Job<T> {
   id: string;
   status: "queued" | "running" | "done" | "error" | "cancelled";
@@ -112,6 +124,8 @@ export const api = {
   startSetup: (what: SetupWork["what"]) => call<Setup>("/api/setup", json("POST", { what })),
   stopSetup: () => call<Setup>("/api/setup", { method: "DELETE" }),
   projects: () => call<ProjectCard[]>("/api/projects"),
+  damaged: () => call<DamagedCard[]>("/api/damaged"),
+  repair: (id: string) => call<unknown>(`/api/projects/${id}/repair`, { method: "POST" }),
   project: (id: string) => call<unknown>(`/api/projects/${id}`),
   create: (p: unknown) => call<unknown>("/api/projects", json("POST", p)),
   /** by и turn: какая вкладка сохраняет и который раз; по ним сервер отличает её правки от чужих.
@@ -132,6 +146,7 @@ export const api = {
   version: (id: string, name: string) => call<unknown>(`/api/projects/${id}/versions/${encodeURIComponent(name)}`),
   addAudio: (file: File, signal?: AbortSignal) => upload<SongAudio>("/api/audio", file, signal),
   peaks: (audio: string) => call<number[]>(`/api/audio/${audio}/peaks`),
+  heard: (audio: string) => call<KeptWords>(`/api/audio/${audio}/heard`),
   audioByLink: (url: string) => call<Job<SongAudio>>("/api/audio/link", json("POST", { url })),
   transcribe: (audio: string, language: string, separate: boolean) => call<Job<Heard>>("/api/transcribe", json("POST", { audio, language, separate })),
   job: <T>(id: string) => call<Job<T>>(`/api/jobs/${id}`),
@@ -144,19 +159,23 @@ export const api = {
   closeDoor: () => call<Door>("/api/phone", { method: "DELETE" }),
 };
 
-/** Ждёт конца задания. При отмене останавливает его и на сервере. */
+/** Ждёт конца задания. signal прекращает ожидание, а само задание на сервере останавливает api.cancel. */
 export async function finish<T>(job: Job<T>, onStep: (j: Job<T>) => void, signal: AbortSignal): Promise<T> {
   let missed = 0;
+  let queued = 0;
   for (let now = job; ; ) {
-    if (signal.aborted) {
-      void api.cancel(job.id).catch(() => {});
-      throw new DOMException("Отменено", "AbortError");
-    }
+    if (signal.aborted) throw new DOMException("Отменено", "AbortError");
     onStep(now);
+    queued = now.status === "queued" ? queued + 1 : 0;
     if (now.status === "done") return now.result as T;
     if (now.status === "error") throw new ApiError(now.error ?? "Не получилось. Попробуйте ещё раз.", 400);
     if (now.status === "cancelled") throw new DOMException("Отменено", "AbortError");
-    await new Promise((ok) => setTimeout(ok, 350));
+    // Кто ждёт очереди, меняется редко: двадцать песен не должны засыпать сервер вопросами.
+    await new Promise<void>((ok) => {
+      const t = setTimeout(ok, queued > 2 ? 1200 : 350);
+      signal.addEventListener("abort", () => { clearTimeout(t); ok(); }, { once: true });
+    });
+    if (signal.aborted) continue;
     try {
       now = await api.job<T>(job.id);
       missed = 0;

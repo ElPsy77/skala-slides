@@ -1,5 +1,5 @@
 import { create } from "zustand";
 
-/** Файл, который перетащили раньше, чем открылся экран новой песни. */
-export const useIncoming = create<{ file: File | null; song: boolean }>()(() => ({ file: null, song: false }));
-export const bringSong = (file: File | null) => useIncoming.setState({ file, song: true });
+/** Файлы, которые перетащили раньше, чем открылся экран новых песен. */
+export const useIncoming = create<{ files: File[]; song: boolean }>()(() => ({ files: [], song: false }));
+export const bringSongs = (files: File[]) => useIncoming.setState({ files, song: true });

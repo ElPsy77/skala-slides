@@ -1,16 +1,18 @@
 import { type Collision, type CollisionDetection, DndContext, DragOverlay, MeasuringStrategy, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Combine, Copy, GripVertical, ListRestart, MoreHorizontal, Plus, Repeat2, SplitSquareVertical, SquarePlus, Trash2, Unlink2 } from "lucide-react";
+import { ArrowDown, ArrowUp, AudioLines, ChevronDown, Combine, Copy, GripVertical, ListPlus, ListRestart, MoreHorizontal, Pencil, Plus, Repeat2, SplitSquareVertical, SquarePlus, Trash2, Unlink2 } from "lucide-react";
 import { createContext, type KeyboardEvent, memo, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { landing } from "../core/drop";
 import { KIND_NAMES } from "../core/labels";
 import * as ops from "../core/project";
 import type { LyricSlide } from "../core/project";
+import { stepOf } from "../core/set";
 import { hasKazakh } from "../core/text";
 import type { Occurrence, Part, PartKind, Song } from "../core/types";
 import { deckOf, useEditor } from "../state/editor";
+import { useSet } from "../state/set";
 import { toast } from "../state/toasts";
 import { Button, Dialog, IconButton, Menu, type MenuItem } from "./bits";
-import { plural } from "./words";
+import { places, plural, songs } from "./words";
 
 const store = useEditor.getState;
 const edit = store().edit;
@@ -284,7 +286,26 @@ function Rename({ title, value, placeholder, onSave, onClose }: { title: string;
 
 // --- песня ---------------------------------------------------------------------------
 
-function SongBlock({ song, index, count, slides, numbers, selected, onReview }: { song: Song; index: number; count: number; slides: LyricSlide[]; numbers: Map<string, number>; selected: string; onReview: (song: string) => void }) {
+interface SongActions {
+  /** Проверить текст песни, а если есть запись, сверить с ней. */
+  onReview: (song: string) => void;
+  /** Приложить запись к песне, у которой её нет. */
+  onRecord?: (song: string) => void;
+  /** Новая песня после этой. */
+  onAdd: (after?: string) => void;
+}
+
+/** «Сверить с записью» и сколько там осталось решить. */
+function Listen({ song, onReview }: { song: Song; onReview: (song: string) => void }) {
+  const open = song.check?.open;
+  return (
+    <button type="button" className={`listen ${open ? "note" : ""}`} onClick={() => onReview(song.id)}>
+      <AudioLines size={15} />Сверить с записью{open ? `: ${places(open)}` : ""}
+    </button>
+  );
+}
+
+function SongBlock({ song, index, count, slides, numbers, selected, onReview, onRecord, onAdd }: SongActions & { song: Song; index: number; count: number; slides: LyricSlide[]; numbers: Map<string, number>; selected: string }) {
   const title = ops.songTitle(song);
   const data: Dragged = { type: "song", index, text: title };
   const { setNodeRef } = useDroppable({ id: song.id, data });
@@ -301,16 +322,19 @@ function SongBlock({ song, index, count, slides, numbers, selected, onReview }: 
         <Menu
           label={`Действия с песней «${title}»`}
           items={[
-            { label: song.audio ? "Сверить с записью" : "Править текст целиком", icon: <AudioLines size={16} />, run: () => onReview(song.id) },
+            { label: song.audio ? "Сверить с записью" : "Править текст целиком", icon: song.audio ? <AudioLines size={16} /> : <Pencil size={16} />, run: () => onReview(song.id) },
+            ...(!song.audio && onRecord ? [{ label: "Приложить запись и сверить", icon: <AudioLines size={16} />, run: () => onRecord(song.id) }] : []),
+            { label: "Новая песня после этой", icon: <ListPlus size={16} />, apart: true, run: () => onAdd(song.id) },
+            { label: "Сделать копию", icon: <Copy size={16} />, run: () => { const id = edit((p) => ops.duplicateSong(p, song.id)); const own = deckOf(store().project!).find((s) => s.type === "lyrics" && s.songId === id); if (own) store().select(own.key); } },
             { label: "Выше", icon: <ArrowUp size={16} />, disabled: index === 0, run: () => edit((p) => ops.moveSong(p, index, index - 1)) },
             { label: "Ниже", icon: <ArrowDown size={16} />, disabled: index === count - 1, run: () => edit((p) => ops.moveSong(p, index, index + 1)) },
-            { label: "Удалить песню", icon: <Trash2 size={16} />, danger: true, apart: true, run: () => { edit((p) => void p.songs.splice(index, 1)); toast(`Песня «${title}» удалена`, { action: { label: "Вернуть", run: store().undo } }); } },
+            { label: "Удалить песню", icon: <Trash2 size={16} />, danger: true, apart: true, run: () => { edit((p) => ops.deleteSong(p, song.id)); toast(`Песня «${title}» удалена`, { action: { label: "Вернуть", run: store().undo } }); } },
           ]}
         >
           <MoreHorizontal size={18} />
         </Menu>
       </header>
-      {song.audio && <button type="button" className="listen" onClick={() => onReview(song.id)}><AudioLines size={15} />Сверить с записью</button>}
+      {song.audio && <Listen song={song} onReview={onReview} />}
       <div className="parts">
         {song.order.map((occ, i) => {
           const part = song.parts.find((p) => p.id === occ.part);
@@ -322,7 +346,21 @@ function SongBlock({ song, index, count, slides, numbers, selected, onReview }: 
   );
 }
 
-export function TextPanel({ onAdd, onReview }: { onAdd: () => void; onReview: (song: string) => void }) {
+/** Песни, которые ещё готовятся: их экран закрыли, а работа идёт. */
+function Waiting({ onOpen }: { onOpen: () => void }) {
+  const items = useSet((s) => s.items);
+  if (!items.length) return null;
+  const busy = items.filter((x) => ["copy", "listen"].includes(stepOf(x))).length;
+  const ready = items.filter((x) => stepOf(x) === "ready").length;
+  return (
+    <div className="waiting" role="status">
+      <p className="grow">В наборе {songs(items.length)}<span className="muted small">{busy ? `Осталось прослушать: ${busy}` : ready ? "Можно проверить и создать слайды" : "Ждут распознавания"}</span></p>
+      <Button onClick={onOpen}>Открыть набор</Button>
+    </div>
+  );
+}
+
+export function TextPanel({ onAdd, onReview, onRecord }: SongActions) {
   const project = useEditor((s) => s.project)!;
   const selected = useEditor((s) => s.selected);
   const [active, setActive] = useState<Dragged | null>(null);
@@ -354,9 +392,10 @@ export function TextPanel({ onAdd, onReview }: { onAdd: () => void; onReview: (s
       <DropMark.Provider value={mark}>
         <div className={`text-panel scroll ${active ? `dragging-${active.type}` : ""}`}>
           {project.songs.map((song, i) => (
-            <SongBlock key={song.id} song={song} index={i} count={project.songs.length} slides={deck.filter((s): s is LyricSlide => s.type === "lyrics" && s.songId === song.id)} numbers={numbers} selected={selected} onReview={onReview} />
+            <SongBlock key={song.id} song={song} index={i} count={project.songs.length} slides={deck.filter((s): s is LyricSlide => s.type === "lyrics" && s.songId === song.id)} numbers={numbers} selected={selected} onReview={onReview} onAdd={onAdd} {...(onRecord && { onRecord })} />
           ))}
-          <Button className="add-song" kind={project.songs.length ? "plain" : "primary"} onClick={onAdd}><Plus size={16} />Добавить песню</Button>
+          <Waiting onOpen={() => onAdd()} />
+          <Button className="add-song" kind={project.songs.length ? "plain" : "primary"} onClick={() => onAdd()}><Plus size={16} />Добавить песню</Button>
         </div>
       </DropMark.Provider>
       <DragOverlay dropAnimation={null}>{active && <div className="drag-chip">{active.text}</div>}</DragOverlay>

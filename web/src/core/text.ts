@@ -21,6 +21,16 @@ export function normalize(line: string): string {
     .trim();
 }
 
+/** Латинские буквы, которые в казахском и русском тексте выглядят своими: их оставляют чужие раскладки и сайты. */
+const TWINS: Record<string, string> = { a: "а", b: "в", c: "с", e: "е", h: "һ", i: "і", k: "к", m: "м", o: "о", p: "р", t: "т", x: "х", y: "у", "ə": "ә" };
+
+/** Слово для сверки с записью: только то, что слышно. Регистр, знаки, апостроф, дефис и ё ничего не меняют,
+ *  а «Құдай» и «Кудай» остаются разными: это уже ошибка в тексте. */
+export function sameLetters(word: string): string {
+  const s = word.normalize("NFC").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, "");
+  return /[а-яәғқңөұүһі]/u.test(s) ? s.replace(/[abcehikmoptxyə]/g, (c) => TWINS[c]!) : s;
+}
+
 export function editDistance(a: string, b: string): number {
   if (a === b) return 0;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);

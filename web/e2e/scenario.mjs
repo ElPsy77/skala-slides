@@ -1,4 +1,5 @@
-/** Главный сценарий в настоящем браузере: текст → слайды → правка → сохранение → PowerPoint → показ.
+/** Главный сценарий в настоящем браузере: текст → слайды → правка → сохранение → PowerPoint → показ,
+ *  потом несколько песен сразу и запись вместе с готовым текстом.
  *
  *    node e2e/scenario.mjs                 быстрый прогон, около 15 секунд
  *    node e2e/scenario.mjs песня.mp3 [ru]  ещё и распознаёт запись (нужна установленная модель); язык: ru, kk, en, ru-kk, ru-en, auto
@@ -7,7 +8,7 @@
  *  Нужен установленный Chrome. Другой браузер: SKALA_BROWSER=msedge. Свой Python: SKALA_PYTHON=путь. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -38,6 +39,23 @@ const TEXT = `Песня рассвета
 Звёзды зажгутся вверху
 
 Припев`;
+
+const HOME = "Дорога домой\n\n1 куплет\nВетер по полю листья несёт\nЗавтра дорога нас позовёт\n\nПрипев\nДом мой не здесь и не вдали\nДом мой на самом краю земли";
+
+/** Запись, в которой «спели» эти слова: по слову в полсекунды. Звук настоящий, а вот услышанное подставляет сценарий. */
+function sung(text) {
+  const words = text.split(/\s+/).map((w, i) => ({ w, s: 1 + i / 2, e: 1.4 + i / 2, p: 0.95 }));
+  const [rate, seconds] = [8000, words.length / 2 + 2];
+  const wav = Buffer.alloc(44 + rate * seconds * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  [[16, 4], [1, 2], [1, 2], [rate, 4], [rate * 2, 4], [2, 2], [16, 2]].reduce((at, [v, size]) => wav.writeUIntLE(v, at, size), 16);
+  wav.write("data", 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < rate * seconds; i++) wav.writeInt16LE(Math.round(6000 * Math.sin(i / 6) * Math.abs(Math.sin((Math.PI * i) / (rate / 2)))), 44 + i * 2);
+  return { wav, words };
+}
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const step = (text) => console.log(`  ок: ${text}`);
@@ -140,6 +158,80 @@ async function scenario(browser) {
     await page.keyboard.press("Escape");
     await gone;
     step("показ: слайды в окне для зала, пульт в главном окне");
+
+    // Несколько песен: два файла разом и ещё одна вставлена. Порядок меняем, у одной песни свой вид.
+    const text = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+    const titles = () => page.locator(".song > header input").evaluateAll((all) => all.map((x) => x.value));
+    await page.goto(site, { waitUntil: "networkidle" });
+    await page.locator('input[type="file"]').first().setInputFiles([text("Дорога домой.txt", HOME), text("Песня рассвета.txt", TEXT)]);
+    await page.locator(".set-row").nth(1).waitFor();
+    await button("Вставить текст").click();
+    await page.locator("dialog .paste").fill(HOME);
+    await page.locator("dialog").getByRole("button", { name: "Разложить на части" }).click();
+    await page.locator(".set-row").nth(1).getByLabel(/^Действия/).click();
+    await page.getByRole("menuitem", { name: "Выше" }).click();
+    await button("Создать слайды: 3 песни").click();
+    await areas.first().waitFor();
+    assert.deepEqual(await titles(), ["Песня рассвета", "Дорога домой", "Дорога домой"]);
+    // Ни одна подпись переключателя не выходит за край своей панели.
+    const cut = await page.locator(".design .segmented label").evaluateAll((all) => all.filter((l) => l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > l.closest(".design").getBoundingClientRect().right).map((l) => l.textContent));
+    assert.deepEqual(cut, [], "подписи в панели оформления обрезаны");
+    await page.getByRole("radio", { name: "Только эта песня" }).check({ force: true });
+    await button("Закат над Скалой").click();
+    await saved();
+    const three = await texts();
+    await button("Скачать").first().click();
+    const [one] = await Promise.all([page.waitForEvent("download"), page.locator(".export").first().getByRole("button", { name: "Скачать", exact: true }).click()]);
+    const all = join(home, "три песни.pptx");
+    await one.saveAs(all);
+    const read = async () => {
+      const form = new FormData();
+      form.append("file", new Blob([readFileSync(all)]), "три песни.pptx");
+      return (await fetch(`${site}/api/import`, { method: "POST", body: form, headers: { origin: site } })).json();
+    };
+    const got = await read();
+    assert.equal(got.edited, false);
+    assert.deepEqual(got.slides.filter((s, i, list) => s.group !== list[i - 1]?.group).map((s) => s.section), ["Песня рассвета", "Дорога домой", "Дорога домой"]);
+    await page.goto(site, { waitUntil: "networkidle" });
+    await page.locator('input[type="file"]').first().setInputFiles(all);
+    await areas.first().waitFor();
+    assert.deepEqual([await titles(), await texts()], [["Песня рассвета", "Дорога домой", "Дорога домой"], three]);
+    step("три песни разом: свой порядок и вид, один файл PowerPoint, обратно без потерь");
+
+    // Запись вместе с готовым текстом. Модель здесь ни при чём: что «услышано», задаёт сценарий, остальное настоящее.
+    const { wav, words } = sung(HOME.split("\n").filter((l) => l && !/^(1 куплет|Припев|Дорога домой)$/.test(l)).join(" ").replace("позовёт", "зовёт"));
+    await page.route("**/api/status", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, asr: { ready: true, device: "cpu", canSeparate: true, trouble: null } } }); });
+    await page.route("**/api/transcribe", (r) => r.fulfill({ status: 202, json: { id: "проба", status: "done", stage: "listen", progress: 1, result: { words, duration: 20, device: "cpu", separated: false, seconds: 1 } } }));
+    await page.goto(site, { waitUntil: "networkidle" });
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "запись.wav", mimeType: "audio/wav", buffer: wav });
+    const ask = page.getByRole("dialog", { name: "На каком языке эта песня?" });
+    await ask.locator('input[value="ru"]').check({ force: true });
+    await ask.getByText("Есть готовый текст этой песни?").click();
+    await ask.locator("textarea").fill(HOME);
+    await ask.getByRole("button", { name: "Распознать", exact: true }).click();
+    const rows = page.locator(".compare tr.line.open");
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 1);
+    assert.deepEqual(await rows.locator("mark").allTextContents(), ["позовёт", "зовёт"]);
+    await button("Создать слайды").click();
+    await areas.first().waitFor();
+    assert.match((await texts()).join("\n"), /Завтра дорога нас позовёт/);
+    await saved();
+    await page.unroute("**/api/status");
+    await page.unroute("**/api/transcribe");
+    step("запись и готовый текст: расхождение показано, на слайдах слова человека");
+
+    // Сверяют и потом, в готовой презентации. Вкладку закрываем сразу после решения, пока автосохранение ещё ждёт паузы.
+    const tab = await page.context().newPage();
+    await tab.goto(page.url(), { waitUntil: "networkidle" });
+    await tab.getByRole("button", { name: "Сверить с записью: 1 место", exact: true }).click();
+    await tab.getByRole("button", { name: "Взять из записи", exact: true }).click();
+    await Promise.all([tab.waitForEvent("close"), tab.close({ runBeforeUnload: true })]);
+    await page.reload({ waitUntil: "networkidle" });
+    await areas.first().waitFor();
+    assert.match((await texts()).join("\n"), /Завтра дорога нас зовёт/, "решение по сверке пропало вместе с вкладкой");
+    await button("Сверить с записью").waitFor();
+    step("сверка готовой песни: вкладку закрыли сразу после решения, оно на месте");
 
     if (song) {
       await page.goto(site, { waitUntil: "networkidle" });

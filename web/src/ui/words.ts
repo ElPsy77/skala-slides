@@ -5,6 +5,7 @@ export function plural(n: number, one: string, few: string, many: string): strin
 }
 export const slides = (n: number) => plural(n, "слайд", "слайда", "слайдов");
 export const songs = (n: number) => plural(n, "песня", "песни", "песен");
+export const places = (n: number) => plural(n, "место", "места", "мест");
 
 /** «870 МБ», «2,8 ГБ». Считаем как Проводник скачиваний: в миллионах байт. */
 export function megabytes(bytes: number): string {

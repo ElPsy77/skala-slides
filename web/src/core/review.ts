@@ -1,10 +1,10 @@
 /** Проверка текста до слайдов: части обычным текстом, время каждой строки, сомнительные слова. */
 
 import { namesInOrder } from "./labels";
-import { repage, songFromDraft, uid } from "./project";
+import { insertSongs, repage, songFromDraft, uid } from "./project";
 import { alignWords, type TimedLine } from "./song";
 import { normalize } from "./text";
-import type { Draft, Part, PartKind, Project, Song, SongAudio, Word } from "./types";
+import type { Draft, Part, PartKind, Project, Song, SongAudio, SongCheck, Word } from "./types";
 
 export interface ReviewPart {
   id: string;
@@ -18,24 +18,29 @@ export interface Review {
   order: { id: string; part: string }[];
   audio?: SongAudio;
   words?: Word[];
-  /** Слова, которые человек уже счёл верными. */
+  /** Слова и места, которые человек уже счёл верными. */
   accepted: string[];
+  /** Текст дал человек, а запись нужна только для сверки: см. check.ts. Нет: слова услышала программа. */
+  given?: boolean;
+  /** Части в тексте были подписаны: их виды придумал человек, менять их программа не должна. */
+  named?: boolean;
   /** Сверяем песню, которая уже есть в презентации. */
   song?: string;
 }
 
-type Extra = Partial<Pick<Review, "title" | "audio" | "words">>;
+type Extra = Partial<Pick<Review, "title" | "audio" | "words" | "given">>;
 
 export function reviewFromDraft(draft: Draft, extra: Extra = {}): Review {
   const parts = draft.parts.map((p): ReviewPart => ({ id: uid(), kind: p.kind, ...(p.label && { label: p.label }), text: p.lines.join("\n") }));
-  return { title: draft.title ?? "", ...extra, parts, order: draft.order.map((i) => ({ id: uid(), part: parts[i]!.id })), accepted: [] };
+  return { title: draft.title ?? "", ...(draft.named && { named: true }), ...extra, parts, order: draft.order.map((i) => ({ id: uid(), part: parts[i]!.id })), accepted: [] };
 }
 
 const linesOf = (part: Part) => part.slides.flatMap((s) => s.lines).filter((l) => l.trim());
 
 export function reviewFromSong(song: Song): Review {
   return {
-    title: song.title, song: song.id, accepted: [], order: song.order.map((o) => ({ ...o })),
+    title: song.title, song: song.id, accepted: [...(song.check?.settled ?? [])], named: true, order: song.order.map((o) => ({ ...o })),
+    ...(song.check?.text === "given" && { given: true }),
     ...(song.audio && { audio: song.audio }), ...(song.words && { words: song.words }),
     parts: song.parts.map((p) => ({ id: p.id, kind: p.kind, ...(p.label && { label: p.label }), text: linesOf(p).join("\n") })),
   };
@@ -236,32 +241,40 @@ export function replaceAll(r: Review, find: string, to: string): void {
   if (find.trim()) for (const p of r.parts) p.text = p.text.replace(wanted(find), () => to);
 }
 
-/** Кладёт проверенный текст в презентацию. Возвращает номер песни. */
-export function applyReview(p: Project, r: Review): string {
-  const extra = { ...(r.audio && { audio: r.audio }), ...(r.words && { words: r.words }) };
+/** Кладёт проверенный текст в презентацию. Возвращает номер песни.
+ *  after: после какой песни поставить новую; нет её: в конец. open: сколько мест осталось проверить. */
+export function applyReview(p: Project, r: Review, { after = null, open }: { after?: string | null; open?: number } = {}): string {
   const old = p.songs.find((s) => s.id === r.song);
-  if (!old) {
-    const song = songFromDraft(reviewToDraft(r), p, extra);
-    p.songs.push(song);
-    return song.id;
+  if (old) {
+    Object.assign(old, reviewed(old, r, p, open));
+    return old.id;
   }
+  const song = songFromDraft(reviewToDraft(r), p, sourceOf(r, open));
+  insertSongs(p, [song], after);
+  return song.id;
+}
+
+/** Откуда текст песни и что с ним решили. */
+function sourceOf(r: Review, open?: number): Pick<Song, "audio" | "words" | "check"> {
+  const check: SongCheck = { text: r.given ? "given" : "heard", settled: [...r.accepted], ...(r.words && open !== undefined && { open }) };
+  return { ...(r.audio && { audio: r.audio }), ...(r.words && { words: r.words }), check };
+}
+
+/** Та же песня после проверки. Часть, в которой текст не поменяли, остаётся со своими слайдами. */
+export function reviewed(old: Song, r: Review, rules: Project, open?: number): Song {
   const kept = r.parts.filter((x) => lines(x.text).length);
-  old.title = r.title.trim();
-  old.parts = kept.map((x): Part => {
+  const known = new Set(kept.map((x) => x.id));
+  const parts = kept.map((x): Part => {
     const was = old.parts.find((q) => q.id === x.id);
     const text = lines(x.text);
     const head = { id: x.id, kind: x.kind, ...(x.label && { label: x.label }) };
-    if (was && linesOf(was as Part).join("\n") === text.join("\n")) {
+    if (was && linesOf(was).join("\n") === text.join("\n")) {
       const { slides, manual } = was;
       return { ...head, slides, ...(manual && { manual }) };
     }
-    const part: Part = { ...head, slides: was ? was.slides : [] };
-    return retext(part, text, p, was?.manual);
+    return retext({ ...head, slides: was ? was.slides : [] }, text, rules, was?.manual);
   });
-  const known = new Set(kept.map((x) => x.id));
-  old.order = r.order.filter((o) => known.has(o.part));
-  Object.assign(old, extra);
-  return old.id;
+  return { ...old, title: r.title.trim(), parts, order: r.order.filter((o) => known.has(o.part)), ...sourceOf(r, open) };
 }
 
 /** Новый текст в старые слайды: если число строк не изменилось, деление остаётся прежним. */

@@ -89,6 +89,46 @@ jobs:
         shell: bash
         run: curl -fsS http://127.0.0.1:8765/api/status
 
+      # Теперь стоит версия из main, как сейчас у людей. После слияния их update принесёт им этот код: проходим ту же дорогу заранее.
+      - name: Сделать презентацию в версии из main
+        shell: bash
+        run: |
+          curl -fsS -H 'content-type: application/json' -d @web/src/core/fixtures/project-1.2.1.json http://127.0.0.1:8765/api/projects > before.json
+          curl -fsS http://127.0.0.1:8765/api/projects
+
+      - name: Обновить main до этого кода, Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = (Resolve-Path -LiteralPath $env:PROGRAM).Path
+          & "$app\update.bat" -Quiet -From "https://github.com/$env:GITHUB_REPOSITORY/archive/$env:GITHUB_SHA.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process cmd.exe -ArgumentList "/c `"`"$app\start.bat`"`"" -PassThru
+          $null = $p.Handle; $p.WaitForExit(); exit $p.ExitCode
+
+      - name: Обновить main до этого кода, Linux и macOS
+        if: runner.os != 'Windows'
+        run: |
+          bash "$PROGRAM/update.sh" "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
+          bash "$PROGRAM/start.sh"
+
+      - name: Версия новая, презентация прежняя, распознавание готово
+        shell: python
+        run: |
+          import json, re, time, urllib.request
+          ask = lambda path: json.load(urllib.request.urlopen("http://127.0.0.1:8765/api/" + path, timeout=10))
+          version = re.search(r'__version__ = "(.+)"', open("server/skala/__init__.py", encoding="utf-8").read())[1]
+          for _ in range(30):
+              status = ask("status")
+              if status["asr"] and status["asr"]["ready"]:
+                  break
+              time.sleep(1)
+          print(status)
+          assert (status["version"], status["asr"]["ready"]) == (version, True)
+          before = json.load(open("before.json", encoding="utf-8"))
+          assert ask("projects/" + before["id"]) == before
+          assert ask("damaged") == []
+
       - name: Журналы
         if: failure()
         shell: bash

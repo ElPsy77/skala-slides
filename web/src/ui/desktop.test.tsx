@@ -7,6 +7,7 @@ import { api, download, type Setup, type Status } from "../state/api";
 import type { Updates } from "../state/desktop";
 import { useEditor } from "../state/editor";
 import { useDoing } from "../state/leaving";
+import { setKey, useSet } from "../state/set";
 import { useToasts } from "../state/toasts";
 import { DesktopHost, newsText } from "./Desktop";
 import { Home } from "./Home";
@@ -202,6 +203,13 @@ test("настройки честно говорят, что останется 
   expect(text()).toContain("При удалении программы презентации, записи и картинки тоже остаются, а про остальное она спросит.");
 });
 
+test("в настройках сказано, кто создал программу, а страницу проекта открывает обычный браузер", async () => {
+  await show(<SettingsDialog status={STATUS} updates={LIST} look={() => {}} onChange={() => {}} onUpdate={() => {}} onHistory={() => {}} onClose={() => {}} />);
+  expect(text()).toContain("Создатель проекта — ElPsy77");
+  await press("Страница проекта на GitHub"); // само окно на чужой адрес не перейдёт, поэтому просит систему
+  expect(asked("open_folder")).toEqual([{ name: "project" }]);
+});
+
 test("крестик сохраняет правки и закрывает программу", async () => {
   const saved: unknown[] = [];
   api.save = (async (_id: string, p: { title: string }) => { saved.push(p.title); return { rev: 2, updatedAt: "" }; }) as never;
@@ -214,6 +222,20 @@ test("крестик сохраняет правки и закрывает пр�
   expect(saved).toEqual(["Правка перед закрытием"]);
 });
 
+test("крестик сразу после правки в наборе песен: последние буквы записаны", async () => {
+  useSet.getState().open("p1");
+  const id = useSet.getState().addText("Утро встаёт над горой");
+  useSet.getState().draft(id, { title: "Песня рассвета", accepted: [], order: [{ id: "o", part: "p" }], parts: [{ id: "p", kind: "verse", text: "Утро встаёт над рекой" }] });
+  let kept = "";
+  answers.quit = () => void (kept = localStorage.getItem(setKey("p1")) ?? "");
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1));
+  expect(kept).toContain("Утро встаёт над рекой");
+  delete answers.quit;
+  useSet.getState().close();
+});
+
 test("во время показа крестик не гасит экран зала без вопроса", async () => {
   await show(<DesktopHost />);
   act(() => useDoing.setState({ show: true }));
@@ -222,6 +244,24 @@ test("во время показа крестик не гасит экран з�
   await press("Не закрывать");
   expect(asked("quit")).toEqual([]);
   act(() => useDoing.setState({ show: false }));
+});
+
+test("крестик спрашивает, пока программа слушает песни, даже если их экран уже закрыт", async () => {
+  api.status = async () => ({ ...STATUS, busy: true });
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  expect(text()).toContain("Программа слушает песню");
+  expect(asked("quit")).toEqual([]);
+  await press("Всё равно закрыть");
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1));
+});
+
+test("сервер не отвечает: крестик всё равно закрывает программу", async () => {
+  api.status = () => new Promise(() => {});
+  await show(<DesktopHost />);
+  await act(async () => window.skalaClose!());
+  expect(calls[0]![0]).toBe("closing"); // окно узнаёт, что страница жива, раньше, чем ответит сервер
+  await vi.waitFor(() => expect(asked("quit").length).toBe(1), 3000);
 });
 
 test("файл сохраняется туда, куда указал человек, с русским именем", async () => {

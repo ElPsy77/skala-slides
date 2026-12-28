@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { History } from "./history";
+import { History, wholeStep } from "./history";
 
 test("отмена и возврат", () => {
   const h = new History<number>();
@@ -28,4 +28,15 @@ test("новая правка стирает возврат, длина огра
   h.push(9, "z", 9);
   expect(h.canRedo).toBe(false);
   expect([h.undo(10), h.undo(9), h.undo(3), h.undo(2)]).toEqual([9, 3, 2, undefined]);
+});
+test("правки одной сверки отменяются разом, сколько бы она ни длилась, а чужая правка посередине её делит", () => {
+  const h = new History<string>();
+  const [first, second] = [wholeStep("первая"), wholeStep("вторая")];
+  h.push("до", first, 0);
+  h.push("а", first, 60_000);
+  h.push("б", first, 600_000);
+  h.push("в", second, 600_001);
+  expect(h.undo("г")).toBe("в");
+  expect(h.undo("в")).toBe("до");
+  expect(h.undo("до")).toBeUndefined();
 });

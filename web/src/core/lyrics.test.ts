@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { draftToText, parseLyrics, readLabel } from "./lyrics";
+import { draftToText, parseLyrics, readLabel, splitSongs } from "./lyrics";
 
 describe("названия частей", () => {
   test.each([
@@ -143,4 +143,62 @@ test("черновик можно снова показать текстом и 
   const again = parseLyrics(text);
   expect(again.parts).toEqual(d.parts);
   expect(again.order).toEqual(d.order);
+});
+
+describe("куплеты с номерами, как в сборниках", () => {
+  test("номер уходит со слайда, а нумерованные части становятся куплетами", () => {
+    const d = parseLyrics("Песня рассвета\n\n1. Утро встаёт над горой\nСвет разливается вдаль\n\nРадость моя в Тебе\nВечная песня моя\n\n2. Вечер укроет долины\nЗвёзды зажгутся вверху\n\nРадость моя в Тебе\nВечная песня моя");
+    expect(d.title).toBe("Песня рассвета");
+    expect(d.parts.map((p) => [p.kind, p.lines[0]])).toEqual([["verse", "Утро встаёт над горой"], ["chorus", "Радость моя в Тебе"], ["verse", "Вечер укроет долины"]]);
+    expect(d.order).toEqual([0, 1, 2, 1]);
+  });
+  test("номер отдельной строкой тоже номер, а не текст песни", () => {
+    const d = parseLyrics("1.\nРаз два\nТри\n\n2.\nПять шесть\nСемь");
+    expect(d.parts.map((p) => p.lines)).toEqual([["Раз два", "Три"], ["Пять шесть", "Семь"]]);
+  });
+  test("число в начале одной строки остаётся текстом", () => {
+    expect(parseLyrics("12 апостолов шли\nПо пыльной дороге\n\nДвое несли\nПесню Тебе").parts[0]!.lines[0]).toBe("12 апостолов шли");
+    expect(parseLyrics("1. Раз\nДва\n\nТри\nЧетыре").parts[0]!.lines[0]).toBe("1. Раз");
+  });
+});
+
+test("файл .lrc: метки времени и служебные строки на слайды не попадают", () => {
+  const d = parseLyrics("[ti:Песня рассвета]\n[ar:Хор]\n[length:03:20]\n[00:12.00]Утро встаёт над горой\n[00:15.30][01:15.30]Свет разливается вдаль\n\n[00:20.10] Вечер укроет долины");
+  expect(d.title).toBe("Песня рассвета");
+  expect(d.parts.flatMap((p) => p.lines)).toEqual(["Утро встаёт над горой", "Свет разливается вдаль", "Вечер укроет долины"]);
+});
+
+test("«й» и «ё» из двух знаков, как в тексте из PDF, становятся обычными буквами", () => {
+  expect(parseLyrics("Мо\u0438\u0306 край\nПо\u0435\u0308т").parts[0]!.lines).toEqual(["Мой край", "Поёт"]);
+});
+
+describe("несколько песен в одном тексте", () => {
+  const A = "Песня рассвета\n\n1 куплет\nУтро встаёт\nТает печаль\n\nПрипев\nРадость моя\nС Тобой";
+  const B = "Дорога домой\n\n1 куплет\nВетер по полю\nЛистья несёт\n\nПрипев\nДом мой не здесь\nИ не вдали";
+  const names = (text: string) => splitSongs(text).map((x) => parseLyrics(x).title);
+
+  test.each([
+    ["черта из дефисов", `${A}\n\n---\n\n${B}`],
+    ["черта из звёздочек", `${A}\n* * *\n${B}`],
+    ["разрыв страницы из Word", `${A}\f${B}`],
+    ["две пустые строки", `${A}\n\n\n${B}`],
+    ["ничего, но снова начался первый куплет", `${A}\n\n${B}`],
+    ["слово «Песня» с номером", `Песня 1\n${A}\n\nПесня 2\n${B}`],
+  ])("разделяет: %s", (_, text) => expect(names(text)).toEqual(["Песня рассвета", "Дорога домой"]));
+
+  test("каждая песня разбирается так же, как отдельная", () => {
+    const [a, b] = splitSongs(`${A}\n\n\n${B}`);
+    expect(parseLyrics(a!)).toEqual(parseLyrics(A));
+    expect(parseLyrics(b!)).toEqual(parseLyrics(B));
+  });
+  test("название, отделённое двумя пустыми строками, остаётся при своей песне", () => {
+    expect(names(`Песня рассвета\n\n\nРаз два\nТри\n\nПять\nШесть\n\n\nДорога домой\n\n\nСемь\nВосемь\n\nДевять\nДесять`)).toEqual(["Песня рассвета", "Дорога домой"]);
+  });
+  test("одна песня остаётся одной", () => {
+    expect(splitSongs(A)).toEqual([A]);
+    expect(splitSongs("Раз\nДва\n\nТри\nЧетыре\n\nПять")).toHaveLength(1);
+    expect(splitSongs("Раз\n\n\nДва\n\n\nТри")).toHaveLength(1); // пустых строк везде поровну: так устроен весь текст
+    expect(splitSongs(`${A}\n\n2 куплет\nВечер\nНочь\n\nПрипев\n\n1 куплет`)).toHaveLength(1); // повтор первого куплета, а не новая песня
+    expect(splitSongs("  \n\n ")).toEqual([]);
+  });
 });

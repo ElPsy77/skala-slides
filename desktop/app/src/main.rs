@@ -195,12 +195,15 @@ fn open(folder: &Path) {
     let _ = Command::new("explorer.exe").arg(folder).spawn();
 }
 
-/// Только известные папки: страница называет их по имени, а не по пути.
+const PROJECT: &str = "https://github.com/ElPsy77/skala-slides";
+
+/// Только известные папки и страница проекта: страница называет их по имени, а не по пути или адресу.
 #[tauri::command]
 fn open_folder(shell: State<'_, Shell>, name: String) {
     match (name.as_str(), &shell.updates.root) {
         ("data", _) => open(&shell.home),
         ("logs", _) => open(&shell.home.join("logs")),
+        ("project", _) => open(Path::new(PROJECT)), // адрес Проводник отдаёт обычному браузеру
         ("licenses", Some(root)) => open(&root.join("versions").join(updates::version().to_string()).join("licenses")),
         _ => {}
     }

@@ -1,0 +1,92 @@
+name: Сайт
+
+# Собирает и проверяет сайт из папки site, а из main ещё и публикует его на GitHub Pages.
+# Публикацию включает владелец, один раз: Settings → Pages → Source → GitHub Actions.
+# Пока она выключена, задание только проверяет сайт, и ошибкой это не считается.
+#
+# Сайт не обгоняет программу: он рассказывает о версии из main, поэтому сам выходит, когда эту версию выпустили для всех.
+# Нужен раньше: Run workflow на этой странице опубликует его сразу.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/**", "*.md", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["site/**", "docs/**", "*.md", ".github/workflows/site.yml"]
+  workflow_run: # вышла новая версия программы
+    workflows: [Программа для Windows]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Собрать и проверить сайт
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --prefix site --no-audit --no-fund
+      - run: node site/build.mjs
+      - name: Страницы, телефон, поиск, версия, видео, контраст, чужие адреса
+        run: node site/check.mjs --links
+      - name: Схемы в документах рисуются
+        run: node site/diagrams.mjs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  ready:
+    name: Пора ли публиковать
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      yes: ${{ steps.ask.outputs.yes }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: ask
+        run: bash site/ready.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+
+  publish:
+    name: Опубликовать
+    needs: ready
+    if: needs.ready.outputs.yes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      - id: site
+        uses: actions/deploy-pages@v5
+      - name: Сайт отвечает по своему адресу
+        env:
+          SITE: ${{ steps.site.outputs.page_url }}
+        run: |
+          for path in "" features/ video/ faq/ download/; do
+            curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "$SITE$path" | grep -q "Skala Slides" || { echo "::error::не отвечает $SITE$path"; exit 1; }
+          done
+          curl -fsSI --retry 3 "${SITE}videos/tutorial.mp4" | grep -i "content-type: video/mp4"

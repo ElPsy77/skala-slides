@@ -11,8 +11,10 @@ import { Button, IconButton } from "./bits";
 import "./show.css";
 import { SlideView } from "./SlideView";
 
-export const fontsOf = (p: Project) => [p.style.font, ...p.songs.flatMap((s) => s.parts.flatMap((q) => q.slides.flatMap((x) => x.style?.font ?? [])))];
-export const imagesOf = (p: Project) => [...new Set([p.style, ...p.songs.flatMap((s) => s.parts.flatMap((q) => q.slides.flatMap((x) => x.style ?? [])))].flatMap((s) => s.background?.image ?? []))];
+/** Все виды, которые встретятся на показе: общий, виды песен и отдельных слайдов. */
+const looksOf = (p: Project) => [p.style, ...p.songs.flatMap((s) => [...(s.style ? [s.style] : []), ...s.parts.flatMap((q) => q.slides.flatMap((x) => x.style ?? []))])];
+export const fontsOf = (p: Project) => looksOf(p).flatMap((s) => s.font ?? []);
+export const imagesOf = (p: Project) => [...new Set(looksOf(p).flatMap((s) => s.background?.image ?? []))];
 
 function useWindowView(): View {
   const [view, setView] = useState(() => viewFor(innerWidth, innerHeight));

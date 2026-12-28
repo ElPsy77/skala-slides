@@ -1,3 +1,7 @@
+const WHOLE = "разом:";
+/** Ключ для правок, которые отменяются разом, сколько бы времени между ними ни прошло. */
+export const wholeStep = (name: string) => `${WHOLE}${name}`;
+
 /** Отмена и возврат. Подряд идущие правки с одним ключом (набор в одной строке) — один шаг. */
 export class History<T> {
   private past: { state: T; key: string; time: number }[] = [];
@@ -19,7 +23,7 @@ export class History<T> {
   push(before: T, key: string, time = Date.now()): void {
     this.future = [];
     const last = this.past[this.past.length - 1];
-    if (last && key && last.key === key && time - last.time < 1500) {
+    if (last && key && last.key === key && (key.startsWith(WHOLE) || time - last.time < 1500)) {
       last.time = time;
       return;
     }

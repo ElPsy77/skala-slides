@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../state/api";
 import { desktop, type News } from "../state/desktop";
 import { leave, useDoing } from "../state/leaving";
 import { toast } from "../state/toasts";
@@ -6,17 +7,20 @@ import { Button, Dialog } from "./bits";
 
 const QUESTIONS = {
   show: ["Идёт показ", "Если закрыть программу, слайды пропадут с экрана зала.", "Закончить показ и закрыть"],
-  song: ["Программа слушает песню", "Если закрыть её сейчас, песню придётся распознать заново.", "Всё равно закрыть"],
+  song: ["Программа слушает песню", "Если закрыть её сейчас, недослушанное придётся распознать заново.", "Всё равно закрыть"],
 } as const;
+
+/** Очередь идёт и тогда, когда экран с песнями закрыт. Не ответил сервер за секунду: закрыть программу это не мешает. */
+const listening = () => Promise.race([api.status().then((s) => s.busy, () => false), new Promise<boolean>((ok) => setTimeout(ok, 1000, false))]);
 
 /** Поведение окна: закрытие, масштаб, правая кнопка мыши. В браузере этого компонента нет. */
 export function DesktopHost() {
   const [ask, setAsk] = useState<keyof typeof QUESTIONS | null>(null);
   useEffect(() => {
-    window.skalaClose = () => {
+    window.skalaClose = async () => {
       void desktop!.closing(); // «слышу»: иначе окно решит, что страница зависла, и закроется само
       const { show, song } = useDoing.getState();
-      if (show || song) setAsk(show ? "show" : "song");
+      if (show || song || await listening()) setAsk(show ? "show" : "song");
       else void leave();
     };
     const keys = (e: KeyboardEvent) => {

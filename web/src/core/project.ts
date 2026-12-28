@@ -3,7 +3,7 @@
 import { namesInOrder } from "./labels";
 import { breakLongLine, bestCuts } from "./split";
 import type {
-  Background, Draft, Occurrence, Part, PartKind, Project, Slide, SlideStyle, Song, SongAudio, Style, TransitionKind, Word,
+  Background, Draft, Occurrence, Part, PartKind, Project, Slide, SlideStyle, Song, SongAudio, SongCheck, Style, TransitionKind, Word,
 } from "./types";
 
 let counter = 0;
@@ -57,7 +57,7 @@ export function pages(lines: string[], rules: Rules): string[][] {
 
 const slide = (lines: string[]): Slide => ({ id: uid(), lines });
 
-export function songFromDraft(draft: Draft, rules: Rules, extra: Partial<Pick<Song, "audio" | "words" | "title">> = {}): Song {
+export function songFromDraft(draft: Draft, rules: Rules, extra: Partial<Pick<Song, "audio" | "words" | "title" | "check">> = {}): Song {
   const parts: Part[] = draft.parts.map((d) => ({
     id: uid(), kind: d.kind, ...(d.label && { label: d.label }), slides: pages(d.lines, rules).map(slide),
   }));
@@ -126,9 +126,10 @@ export function flatten(p: Pick<Project, "songs" | "logo">): ShowSlide[] {
       const n = part.slides.length;
       part.slides.forEach((s, i) => {
         const name = names.get(part.id)!;
+        const style = lookOf(song, s);
         out.push({
           type: "lyrics", key: `${occ.id}:${s.id}`, songId: song.id, songIndex, songTitle: songTitle(song), occId: occ.id, partId: part.id, slideId: s.id,
-          kind: part.kind, lines: s.lines, ...(s.style && { style: s.style }), name, piece: [i + 1, n], note: n > 1 ? `${name} ${i + 1}/${n}` : name,
+          kind: part.kind, lines: s.lines, ...(style && { style }), name, piece: [i + 1, n], note: n > 1 ? `${name} ${i + 1}/${n}` : name,
           numberInSong: out.length - first + 1, slidesInSong: 0, repeat, repeats: song.order.filter((o) => o.part === part.id).length,
         });
       });
@@ -138,6 +139,9 @@ export function flatten(p: Pick<Project, "songs" | "logo">): ShowSlide[] {
   if (p.logo.end && p.songs.length) logo("end", "logo:end");
   return out;
 }
+
+/** Вид слайда: свой важнее вида песни, а чего нет ни там ни там, берётся общее. */
+const lookOf = (song: Song, s: Slide) => (song.style && s.style ? { ...song.style, ...s.style } : (s.style ?? song.style));
 
 export interface SlideAt {
   song: string;
@@ -292,6 +296,39 @@ export function moveSong(p: Project, from: number, to: number): void {
   if (p.songs[from]) p.songs.splice(to, 0, ...p.songs.splice(from, 1));
 }
 
+/** Ставит песни после выбранной. after === null: в конец. */
+export function insertSongs(p: Project, songs: Song[], after: string | null): void {
+  const i = p.songs.findIndex((s) => s.id === after);
+  p.songs.splice(i < 0 ? p.songs.length : i + 1, 0, ...songs);
+}
+
+export function deleteSong(p: Project, id: string): void {
+  p.songs = p.songs.filter((s) => s.id !== id);
+}
+
+/** Та же песня ещё раз, сразу после первой. Дальше их правят отдельно. */
+export function duplicateSong(p: Project, id: string): string {
+  const song = getSong(p, id);
+  if (!song) return "";
+  const ids = new Map(song.parts.map((x) => [x.id, uid()]));
+  const copy: Song = {
+    ...song, id: uid(),
+    parts: song.parts.map((x) => ({ ...x, id: ids.get(x.id)!, slides: x.slides.map((s) => ({ ...s, id: uid(), lines: [...s.lines], ...(s.style && { style: { ...s.style } }) })) })),
+    order: song.order.map((o) => ({ id: uid(), part: ids.get(o.part)! })),
+    ...(song.style && { style: { ...song.style } }),
+    ...(song.check && { check: { ...song.check, settled: [...song.check.settled] } }),
+  };
+  insertSongs(p, [copy], id);
+  return copy.id;
+}
+
+export function setSongStyle(p: Project, id: string, change: Partial<SlideStyle> | null): void {
+  const song = getSong(p, id);
+  if (!song) return;
+  if (change === null) delete song.style;
+  else song.style = { ...song.style, ...change };
+}
+
 export function setSlideStyle(p: Project, at: SlideAt, change: Partial<SlideStyle> | null): void {
   const f = find(p, at);
   if (!f) return;
@@ -364,12 +401,37 @@ function readStyle(v: unknown, base: Style): Style {
   return out;
 }
 
+/** Свой вид слайда или песни: только то, что в нём названо. */
+function readOwnStyle(v: unknown, base: Style): { style?: Partial<SlideStyle> } {
+  const own = Object.keys(obj(v)).filter((k) => k in STYLE_READERS) as (keyof SlideStyle)[];
+  const style = readStyle(v, base);
+  return own.length ? { style: Object.fromEntries(own.map((k) => [k, style[k]])) as Partial<SlideStyle> } : {};
+}
+
 function readSlide(v: unknown, base: Style): Slide {
   const x = obj(v);
   const lines = arr(x.lines).filter((l): l is string => typeof l === "string");
-  const own = Object.keys(obj(x.style)).filter((k) => k in STYLE_READERS) as (keyof SlideStyle)[];
-  const style = readStyle(x.style, base);
-  return { id: id(x.id), lines: lines.length ? lines : [""], ...(own.length > 0 && { style: Object.fromEntries(own.map((k) => [k, style[k]])) as Partial<SlideStyle> }) };
+  return { id: id(x.id), lines: lines.length ? lines : [""], ...readOwnStyle(x.style, base) };
+}
+
+function readCheck(v: unknown): SongCheck | null {
+  const x = obj(v);
+  if (x.text !== "given" && x.text !== "heard") return null;
+  const settled = arr(x.settled).filter((k): k is string => typeof k === "string");
+  return { text: x.text, settled, ...(typeof x.open === "number" && { open: Math.round(num(x.open, 0, [0, 1e4])) }) };
+}
+
+export function readAudio(v: unknown): SongAudio | null {
+  const a = obj(v);
+  return /^[0-9a-f]{16,64}$/.test(str(a.id)) ? { id: str(a.id), name: str(a.name, "Запись"), duration: num(a.duration, 0, [0, 1e5]) } : null;
+}
+
+export function readWords(v: unknown): Word[] {
+  return arr(v).flatMap((w): Word[] => {
+    const y = obj(w);
+    const ok = typeof y.w === "string" && [y.s, y.e, y.p].every((n) => typeof n === "number" && Number.isFinite(n));
+    return ok ? [{ w: str(y.w, "", 100), s: y.s as number, e: y.e as number, p: y.p as number }] : [];
+  });
 }
 
 function readSong(v: unknown, base: Style): Song | null {
@@ -386,14 +448,10 @@ function readSong(v: unknown, base: Style): Song | null {
   const used = new Set(order.map((o) => o.part));
   // Потерянный порядок восстанавливаем так, чтобы ни одна часть не пропала.
   order = [...order, ...parts.filter((q) => !used.has(q.id)).map((q) => ({ id: uid(), part: q.id }))];
-  const a = obj(x.audio);
-  const audio: SongAudio | null = /^[0-9a-f]{16,64}$/.test(str(a.id)) ? { id: str(a.id), name: str(a.name, "Запись"), duration: num(a.duration, 0, [0, 1e5]) } : null;
-  const words = arr(x.words).flatMap((w): Word[] => {
-    const y = obj(w);
-    const ok = typeof y.w === "string" && [y.s, y.e, y.p].every((n) => typeof n === "number" && Number.isFinite(n));
-    return ok ? [{ w: str(y.w, "", 100), s: y.s as number, e: y.e as number, p: y.p as number }] : [];
-  });
-  return { id: id(x.id), title: str(x.title), parts, order, ...(audio && { audio }), ...(words.length > 0 && { words }) };
+  const audio = readAudio(x.audio);
+  const words = readWords(x.words);
+  const check = readCheck(x.check);
+  return { id: id(x.id), title: str(x.title), parts, order, ...(audio && { audio }), ...(words.length > 0 && { words }), ...(check && { check }), ...readOwnStyle(x.style, base) };
 }
 
 /** Проект из файла или хранилища. Чего нет — дополняется, что испорчено — заменяется обычным. */

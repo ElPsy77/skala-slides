@@ -1,21 +1,21 @@
 import { AudioLines, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Power, RefreshCw, Settings, Smartphone, Trash2 } from "lucide-react";
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { coverScene } from "../core/cover";
-import { projectFromSlides } from "../core/fromSlides";
+import { keepLook, projectFromSlides } from "../core/fromSlides";
 import { freeTitle } from "../core/names";
 import { newProject, readProject } from "../core/project";
 import type { Project } from "../core/types";
-import { api, download, errorText, type ProjectCard, type Status } from "../state/api";
+import { api, type DamagedCard, download, errorText, type ProjectCard, type Status } from "../state/api";
 import { desktop } from "../state/desktop";
 import { payload, settled } from "../state/editor";
 import { measure, useFonts } from "../state/fonts";
-import { bringSong } from "../state/incoming";
+import { bringSongs } from "../state/incoming";
 import { go } from "../state/router";
 import { toast } from "../state/toasts";
 import { Button, Dialog, IconButton, Menu } from "./bits";
 import { reportReady } from "./Desktop";
 import { tellSaved } from "./dialogs";
-import { AUDIO_ACCEPT, DECK_ACCEPT, kindOf } from "./files";
+import { AUDIO_ACCEPT, DECK_ACCEPT, kindOf, TEXT_ACCEPT } from "../state/files";
 import "./home.css";
 import { PhoneDialog } from "./Phone";
 import { SettingsDialog } from "./Settings";
@@ -42,8 +42,7 @@ export async function importDeck(file: File): Promise<Project> {
   const p = projectFromSlides(got.title || file.name.replace(/\.[^.]+$/, ""), got.slides);
   if (got.project) {
     // Файл наш, но текст в нём меняли в PowerPoint: слова берём со слайдов, вид — из проекта.
-    const own = readProject(got.project);
-    Object.assign(p, { style: own.style, transition: own.transition, title: own.title });
+    keepLook(p, readProject(got.project));
     toast("Файл меняли в PowerPoint: текст взят со слайдов, оформление прежнее.");
   }
   return p;
@@ -100,6 +99,20 @@ function Card({ card, onChange }: { card: ProjectCard; onChange: () => void }) {
   );
 }
 
+/** Файл презентации испорчен: диск, сбой питания. Молчать об этом нельзя, а починить программа может только из копии. */
+function Damaged({ card, onChange }: { card: DamagedCard; onChange: () => void }) {
+  const act = (work: () => Promise<unknown>, done: string) => () => void work().then(() => { toast(done); onChange(); }, (e) => toast(errorText(e), { tone: "error" }));
+  const name = card.title ? `презентации «${card.title}»` : "одной презентации";
+  return (
+    <p className="problem" role="alert">
+      <span className="grow">Файл {name} повреждён{card.savedAt ? `. Последняя целая копия: ${when(card.savedAt)}.` : ", и целой копии у неё нет. Файл остался в папке с презентациями."}</span>
+      {card.savedAt
+        ? <Button onClick={act(() => api.repair(card.id), `Презентация возвращена из копии: ${when(card.savedAt)}`)}>Вернуть из копии</Button>
+        : <Button onClick={act(() => api.remove(card.id), "Повреждённый файл убран в корзину")}>Убрать в корзину</Button>}
+    </p>
+  );
+}
+
 const LATER = "skala:later";
 /** Человек нажал «Позже»: об этой же версии напоминаем не раньше чем через сутки. Кнопка вверху остаётся.
  *  А с версии, с которой он ушёл сам, не напоминаем вовсе. */
@@ -117,6 +130,7 @@ type Window = "" | "phone" | "leave" | "settings" | "update" | "history";
 
 export function Home() {
   const [cards, setCards] = useState<ProjectCard[] | null>(null);
+  const [damaged, setDamaged] = useState<DamagedCard[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
@@ -132,6 +146,9 @@ export function Home() {
   const load = useCallback(() => {
     settled().then(api.projects).then((x) => { setCards(x); setProblem(""); }, (e) => setProblem(errorText(e)));
   }, []);
+  // Для этого сервер перечитывает все файлы, поэтому спрашиваем один раз, а не при каждом возврате в окно.
+  const check = useCallback(() => void api.damaged().then(setDamaged, () => {}), []);
+  useEffect(check, [check]);
   useEffect(() => {
     document.title = "Скала";
     load();
@@ -164,19 +181,20 @@ export function Home() {
     close();
   };
 
-  const start = async (file: File | null) => {
+  const start = async (files: File[]) => {
     if (busy) return;
-    const kind = file ? kindOf(file) : null;
-    if (kind === "picture" || kind === "other") {
-      toast("Этот файл не подойдёт. Нужна запись песни (MP3, WAV, M4A…), презентация PPTX или файл проекта .skala.", { tone: "error" });
-      return;
+    const kinds = files.map(kindOf);
+    const deck = files[kinds.indexOf("deck")];
+    if (deck && files.length > 1) return toast("Презентацию открывайте отдельно, без других файлов.", { tone: "error" });
+    if (files.length && !deck && !kinds.some((k) => k === "audio" || k === "text")) {
+      return toast(`${files.length > 1 ? "Эти файлы не подойдут" : "Этот файл не подойдёт"}. Нужна запись песни (MP3, WAV, M4A…), текст в файле TXT, презентация PPTX или файл проекта .skala.`, { tone: "error" });
     }
-    setBusy(kind === "deck" ? "Читаю презентацию…" : "Создаю презентацию…");
+    setBusy(deck ? "Читаю презентацию…" : "Создаю презентацию…");
     try {
-      const p = file && kind === "deck" ? await importDeck(file) : newProject(sunday());
+      const p = deck ? await importDeck(deck) : newProject(sunday());
       p.title = freeTitle(p.title, (cards ?? []).map((c) => c.title));
       const id = await createProject(p);
-      if (kind !== "deck") bringSong(file);
+      if (!deck) bringSongs(files);
       go(`/p/${id}`);
     } catch (e) {
       toast(errorText(e), { tone: "error" });
@@ -192,8 +210,8 @@ export function Home() {
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) void start(file);
+    const files = [...e.dataTransfer.files];
+    if (files.length) void start(files);
   };
 
   if (gone) {
@@ -230,23 +248,24 @@ export function Home() {
       </header>
       <div className="title">
         <h1 className="grow">Презентации</h1>
-        <input ref={picker} type="file" hidden accept={`${DECK_ACCEPT},${AUDIO_ACCEPT}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void start(f); }} />
+        <input ref={picker} type="file" hidden multiple accept={`${DECK_ACCEPT},${AUDIO_ACCEPT},${TEXT_ACCEPT}`} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) void start(files); }} />
         <Button onClick={() => picker.current!.click()} disabled={!!busy}><FileUp size={16} />Открыть файл</Button>
         {/* Главная кнопка на экране одна. Пока нет модели, это её загрузка. */}
-        <Button kind={status?.asr?.ready === false && !status.remote ? "plain" : "primary"} onClick={() => void start(null)} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
+        <Button kind={status?.asr?.ready === false && !status.remote ? "plain" : "primary"} onClick={() => void start([])} disabled={!!busy}><Plus size={16} />Новая презентация</Button>
       </div>
-      {problem && <p className="problem" role="alert">{problem} <Button kind="quiet" onClick={load}>Повторить</Button></p>}
+      {problem && <p className="problem" role="alert"><span className="grow">{problem}</span><Button kind="quiet" onClick={load}>Повторить</Button></p>}
+      {damaged.map((d) => <Damaged key={d.id} card={d} onChange={() => { check(); load(); }} />)}
       {busy && <p className="muted" role="status">{busy}</p>}
       {status && <ModelNotice status={status} onReady={ask}>Слайды из готового текста можно делать уже сейчас.</ModelNotice>}
       {empty && !problem && (
         <button type="button" className="start" onClick={() => picker.current!.click()}>
           <AudioLines size={36} strokeWidth={1.5} />
           <strong>Перетащите сюда запись песни</strong>
-          <span className="muted">Программа услышит слова, разложит их по куплетам и припевам, а вы проверите и получите слайды. Готовую презентацию PPTX тоже можно бросить сюда.</span>
+          <span className="muted">Программа услышит слова, разложит их по куплетам и припевам, а вы проверите и получите слайды. Можно сразу несколько песен, записи вместе с готовыми текстами или презентацию PPTX.</span>
         </button>
       )}
       <ul className="cards">{cards?.map((c) => <Card key={c.id} card={c} onChange={load} />)}</ul>
-      {over && <div className="drop-here"><p>Отпустите файл: запись станет песней, а презентация откроется для правки</p></div>}
+      {over && <div className="drop-here"><p>Отпустите файлы: записи и тексты станут песнями, а презентация откроется для правки</p></div>}
       {open === "phone" && <PhoneDialog onClose={close} />}
       {open === "settings" && status && <SettingsDialog status={status} updates={updates} look={look} onChange={ask} onUpdate={() => setOpen("update")} onHistory={() => setOpen("history")} onClose={close} />}
       {open === "update" && updates && <UpdateDialog updates={updates} look={look} onClose={later} onHistory={() => setOpen("history")} />}

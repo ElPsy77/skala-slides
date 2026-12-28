@@ -68,7 +68,8 @@ function connect({ invoke }: Core) {
     /** Спрашивает, куда сохранить. null: человек передумал. */
     save: async (name: string, file: Blob) => invoke<string | null>("save_file", new Uint8Array(await file.arrayBuffer()), { headers: { name: encodeURIComponent(name) } }),
     showSaved: () => invoke<void>("show_saved"),
-    openFolder: (name: "data" | "logs" | "licenses") => invoke<void>("open_folder", { name }),
+    /** project: страница проекта, её откроет обычный браузер. */
+    openFolder: (name: "data" | "logs" | "licenses" | "project") => invoke<void>("open_folder", { name }),
     zoom: (step: -1 | 0 | 1) => invoke<number>("zoom", { step }),
     settings: (change: { channel?: Channel; check?: boolean }) => invoke<Updates>("settings", change),
     updates: () => invoke<Updates>("updates"),

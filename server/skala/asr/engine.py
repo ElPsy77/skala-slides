@@ -38,6 +38,7 @@ _PARTS = ("encoder", "e2e_decoder", "e2e_joint")
 _SEPARATE_LIMIT = 20 * 60
 _MEMORY = 1_500_000_000  # столько занимает распознавание на процессоре, измерено
 
+# TODO: языки после ru-kk модель знает, но на песнях их не проверяли, поэтому страница о них не спрашивает: docs/ROADMAP.md, раздел 7.7
 LANGUAGES = {"auto", "ru", "kk", "en", "ru-en", "ru-kk", "ky", "uz", "tt", "ba", "be", "de", "fr", "es"}
 
 Report = Callable[[str, float], None]
