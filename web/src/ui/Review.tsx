@@ -1,7 +1,7 @@
 import { type Draft, produce } from "immer";
 import { ArrowLeft, AudioLines, Check, ChevronDown, Combine, FileText, MoreHorizontal, Play, Plus, Repeat2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
 import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { compare } from "../core/check";
+import { compareOnce } from "../core/check";
 import { History } from "../core/history";
 import { KIND_NAMES } from "../core/labels";
 import { addAfter, breaks, count, detachPart, type Doubt, doubts, joinWithPrevious, removePart, repeatAfter, replaceAll, retype, type Review, type ReviewPart, splitPart, type TimedPart, timeline } from "../core/review";
@@ -196,7 +196,7 @@ export function ReviewScreen({ start, done, mark, onChange, onDone, onBack, onAg
   const time = useMemo(() => timeline(review), [review.parts, review.order, review.words]);
   // Текст дал человек: в его словах программа не сомневается, ей есть с чем их сравнить.
   const unsure = useMemo(() => (compared ? [] : doubts(review, time)), [review, time, compared]);
-  const check = useMemo(() => (compared ? compare(review) : null), [compared, review.parts, review.order, review.words, review.accepted]);
+  const check = useMemo(() => (compared ? compareOnce(review) : null), [compared, review.parts, review.order, review.words, review.accepted]);
   const holy = useMemo(() => review.parts.reduce((n, p) => n + capitalizeHoly(p.text).changes, 0), [review.parts]);
   const found = useMemo(() => count(review, find), [review, find]);
   const ready = review.parts.some((p) => p.text.trim());

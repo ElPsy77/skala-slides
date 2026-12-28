@@ -389,6 +389,14 @@ export function compare(r: Pick<Review, "parts" | "order" | "words" | "accepted"
   }
 }
 
+const done = new WeakMap<Review, Check>();
+/** То же для черновика, который уже никто не меняет: на каждую букву сверку спрашивают и экран, и счётчик оставшихся мест. */
+export function compareOnce(r: Review): Check {
+  let c = done.get(r);
+  if (!c) done.set(r, (c = compare(r)));
+  return c;
+}
+
 /** Места элементов a в b при самом длинном общем порядке. -1: пары нет. */
 function pairUp(a: number[], b: number[]): number[] {
   const best = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));

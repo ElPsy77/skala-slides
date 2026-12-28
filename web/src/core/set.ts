@@ -2,7 +2,7 @@
  *  Что к чему относится, решает человек: по порядку файлов и по именам программа ничего сама не соединяет, только предлагает.
  *  Функции меняют черновик immer. */
 
-import { compare } from "./check";
+import { compareOnce } from "./check";
 import { isLanguage, type Language } from "./languages";
 import { draftToText, parseLyrics } from "./lyrics";
 import { titleFromFile } from "./names";
@@ -97,7 +97,7 @@ export function leftIn(r: Review): ToCheck {
   if (!n) {
     if (!r.words) n = { open: 0, unsure: 0, stranger: false };
     else if (r.given) {
-      const c = compare(r);
+      const c = compareOnce(r);
       n = { open: c.open, unsure: c.parts.flatMap((p) => p.rows).filter((x) => x.state === "unsure").length, stranger: c.stranger };
     } else n = { open: doubts(r, timeline(r)).length, unsure: 0, stranger: false };
     counted.set(r, n);

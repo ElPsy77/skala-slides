@@ -2,6 +2,7 @@
 import { ArrowDown, ArrowUp, AudioLines, Check, FileText, MoreHorizontal, Pencil, Trash2, Unlink2, X } from "lucide-react";
 import { useState } from "react";
 import { parseLyrics, splitSongs } from "../core/lyrics";
+import { songTitle } from "../core/project";
 import { fromText, join, move, type SetItem, songFor, split, stepOf, textOf, titleOf, toCheck, twins } from "../core/set";
 import type { Project } from "../core/types";
 import { type Live, useSet } from "../state/set";
@@ -58,8 +59,8 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
   const step = stepOf(x);
   const busy = step === "copy" || step === "listen";
   const parts = several(x);
-  const name = nameOf(x);
-  const own = !!songFor(x, rules); // песня уже в презентации, к ней прикладывают запись: название и текст правят там
+  const own = songFor(x, rules); // песня уже в презентации, к ней прикладывают запись: название и текст правят там
+  const name = own ? songTitle(own) : nameOf(x);
   /** Пока человек печатает, в поле ровно то, что он набрал, даже если там пусто. */
   const [typed, setTyped] = useState<string | null>(null);
   const rename = (title: string) => {
@@ -81,7 +82,7 @@ function SetRow({ x, index, count, rules, canSeparate, onCheck, onText, onRecord
     <li className={`set-row ${busy ? "busy" : ""}`} aria-label={`Песня ${index + 1}: ${name}`}>
       <span className="no">{index + 1}</span>
       <div className="about">
-        <input className="deck-title" value={typed ?? (x.title || titleOf(x))} readOnly={own} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => rename(e.target.value)} onBlur={() => setTyped(null)} />
+        <input className="deck-title" value={own ? name : typed ?? (x.title || titleOf(x))} readOnly={!!own} placeholder={name} aria-label={`Название песни ${index + 1}`} onChange={(e) => rename(e.target.value)} onBlur={() => setTyped(null)} />
         <div className="sources">
           {x.audio || x.copying
             ? <span className="source"><AudioLines size={15} />{x.audio && !x.copying ? `${x.audio.name}, ${clock(x.audio.duration)}` : x.copying}</span>

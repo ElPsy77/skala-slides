@@ -515,6 +515,21 @@ describe("песня, которая уже есть в презентации",
     expect(project().songs[0]).toMatchObject({ audio: { name: "запись.mp3" }, check: { text: "given", open: 2 } });
   });
 
+  test("в наборе рядом новая песня: «Дальше» ведёт от неё к песне из презентации, а «Готово» обратно к списку", async () => {
+    const finish = await leaveListening();
+    edit((p) => void (p.songs[0]!.title = "Рассвет"));
+    await finish();
+    await open({ files: [file("Вечерняя.txt", TEXT)] });
+    expect(rows().map((r) => r.querySelector("input")!.value)).toEqual(["Рассвет", "Вечерняя"]);
+    await press("Проверить", rows()[1]);
+    await press(/^Дальше/);
+    expect(box.querySelector<HTMLInputElement>(".review .deck-title")!.value).toBe("Рассвет");
+    await press("Готово");
+    expect(closed).toBe(0);
+    expect(statuses()).toEqual(["Проверена"]);
+    expect(project().songs.map(songTitle)).toEqual(["Рассвет"]);
+  });
+
   test("песню удалили, пока слушалась её запись: в наборе остались запись и текст, сама песня не вернулась", async () => {
     const finish = await leaveListening();
     edit((p) => void (p.songs = []));

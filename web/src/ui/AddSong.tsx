@@ -70,6 +70,7 @@ export function AddSong({ start, onClose }: { start: Start; onClose: () => void 
     // Эта песня уже в презентации, в наборе лежала только запись к ней. Прикладываем её и сверяем песню на месте.
     edit((p) => void addAll(p, [x], null));
     set.change((d) => remove(d, id));
+    setOpened(null);
     setOwn(r.song);
   };
 
