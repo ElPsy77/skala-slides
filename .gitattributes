@@ -7,6 +7,11 @@
 *.png binary
 *.ttf binary
 *.woff2 binary
+*.webp binary
+*.mp4 binary
+
+# Сайт программе не нужен: в архиве, который скачивают install и update, его нет, а видео весит больше всей программы.
+/site export-ignore
 
 # Собранный интерфейс создаёт сборка, руками его не правят.
 web/dist/** -text linguist-generated

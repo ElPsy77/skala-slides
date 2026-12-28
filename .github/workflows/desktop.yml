@@ -55,9 +55,9 @@ jobs:
           sha=$(git rev-parse HEAD); channel=beta; build=true; publish=false
           if [ "$EVENT" = workflow_run ] && [ "$ALLOWED" = on ]; then publish=true; fi
           if [ "$EVENT" = workflow_run ]; then
-            # Менялись только документы: новая версия людям ни к чему.
+            # Менялись только документы или сайт: новая версия людям ни к чему.
             last=$(git tag --list 'v*' --sort=-creatordate --merged | head -n 1)
-            if [ -n "$last" ] && [ -z "$(git diff --name-only "$last" HEAD -- . ':!*.md' ':!docs' ':!.claude' ':!.github')" ]; then build=false; publish=false; fi
+            if [ -n "$last" ] && [ -z "$(git diff --name-only "$last" HEAD -- . ':!*.md' ':!docs' ':!site' ':!.claude' ':!.github')" ]; then build=false; publish=false; fi
           fi
           if [ "$WISH" = stable ]; then
             channel=stable; publish=true

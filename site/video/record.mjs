@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { hills } from "../src/ridge.mjs";
 
 const take = resolve(process.argv[2]);
 const pretend = process.argv.includes("--pretend");
@@ -144,18 +145,6 @@ class Hand {
   async type(text) {
     await this.page.keyboard.type(text, { delay: 55 });
   }
-}
-
-/** Громкость песни, сглаженная до холмов: куплеты и припевы видны, отдельные слоги нет. */
-function ridge(peaks, count) {
-  const wide = peaks.length / count;
-  const soft = Array.from({ length: count }, (_, i) => {
-    let [sum, weight] = [0, 0];
-    peaks.forEach((p, k) => { const g = Math.exp(-(((k / wide - i) / 2.2) ** 2)); sum += p * g; weight += g; });
-    return sum / weight;
-  });
-  const [low, high] = [Math.min(...soft), Math.max(...soft)];
-  return soft.map((s, i) => 0.12 + 0.76 * ((s - low) / (high - low)) + 0.12 * peaks[Math.round(i * wide)]);
 }
 
 /** Приближение к месту на экране; без места: снова весь экран. */
@@ -316,6 +305,7 @@ try {
   // --- несколько песен и готовый текст
   await hand.click(button("Добавить песню"));
   await page.locator(".choose").waitFor();
+  await snap("new-song");
   await say("Несколько песен", "Песен можно добавить сразу несколько: записи и готовые тексты вперемешку.");
   await hand.drop(cdp, ["Дорога домой.mp3", "Дорога домой.txt", "Голос дождя.txt"]);
   await question.waitFor();
@@ -348,7 +338,6 @@ try {
     await hand.click(button("Оставить мой", open.first()).or(button("Оставить", open.first())).first());
   }
   await near(null);
-  await snap("agreed");
   await say("Готовый текст", "Всё сверено. Так же проверяют и остальные песни.");
   await hand.click(page.locator(".review .top .button.primary"));
   await pause(500);
@@ -420,8 +409,7 @@ try {
 
   // --- заставки: тот же браузер, шрифты и логотип программы
   const files = `file://${join(root, "server/skala/resources")}`;
-  const hills = ridge(peaks, 120);
-  const bars = hills.map((p, i, all) => `<i style="height:${(4 + p * 96).toFixed(1)}%;${i / all.length < 0.42 ? "background:#f2c79b" : ""}"></i>`).join("");
+  const bars = hills(peaks, 120).map((p, i, all) => `<i style="height:${(4 + p * 96).toFixed(1)}%;${i / all.length < 0.42 ? "background:#f2c79b" : ""}"></i>`).join("");
   const card = async (name, text) => {
     const html = join(take, `${name}.html`);
     writeFileSync(html, `<!doctype html><meta charset="utf-8"><style>

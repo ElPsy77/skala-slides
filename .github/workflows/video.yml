@@ -50,13 +50,6 @@ jobs:
           SKALA_PYTHON="$(which python)" LC_ALL=C.UTF-8 node site/video/record.mjs take
       - name: Монтаж
         run: film/bin/python -W ignore site/video/montage.py take
-      - name: Посмотреть, что вышло
-        run: |
-          mkdir -p look && length=$(python -c "import json; print(json.load(open('take/out/tutorial.json'))['length'])")
-          for i in $(seq 0 23); do ffmpeg -loglevel error -ss "$(python -c "print($length * ($i + 0.5) / 24)")" -i take/out/tutorial.mp4 -frames:v 1 -vf scale=640:-1 "look/$(printf %02d "$i").png"; done
-          ffmpeg -loglevel error -i look/%02d.png -vf tile=4x6 -q:v 6 look/all.jpg
-          for f in look/all.jpg take/song.json; do echo "BEGIN $f"; base64 -w 3000 "$f"; echo "END $f"; done
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
