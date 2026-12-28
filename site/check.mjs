@@ -14,9 +14,12 @@ const dist = process.env.SITE_OUT ?? join(import.meta.dirname, "dist");
 const root = join(import.meta.dirname, "..");
 const BASE = "/skala-slides";
 const REPO = "https://github.com/ElPsy77/skala-slides";
+const BLOB = `${REPO}/blob/main/`;
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2", ".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8", ".xml": "text/xml", ".txt": "text/plain" };
 const STABLE = { tag_name: "v9.8.7", prerelease: false, draft: false, published_at: "2027-01-05T10:00:00Z", assets: [{ name: "Skala-Setup-x64.exe", size: 65_884_514, digest: `sha256:${"ab".repeat(32)}` }] };
 const step = (text) => console.log(`  ок: ${text}`);
+/** Текст так, как его читает человек: сборка ставит неразрывные пробелы, для сравнения они обычные. */
+const read = async (what) => (await what.innerText()).replaceAll("\u00a0", " ");
 
 const server = createServer((request, response) => {
   const { pathname } = new URL(request.url, "http://site");
@@ -139,8 +142,20 @@ async function everyPage() {
   }
   assert.deepEqual(lost, [], "ссылки ведут в никуда");
   step(`ссылок внутри сайта ${links.filter(([, to]) => to.startsWith(site)).length}, все ведут на место`);
+
+  // Документы лежат рядом, в этой же ветке. В main они появятся вместе с сайтом.
+  const ours = [...new Set(links.map(([, to]) => to))].filter((to) => to.startsWith(`${REPO}#`) || to.startsWith(BLOB));
+  const gone = ours.filter((to) => {
+    const { pathname, hash } = new URL(to);
+    const file = to.startsWith(BLOB) ? join(root, decodeURIComponent(pathname.slice(new URL(BLOB).pathname.length))) : join(root, "README.md");
+    return !existsSync(file) || (hash && !anchorsOf(readFileSync(file, "utf8")).has(decodeURIComponent(hash.slice(1))));
+  });
+  assert.deepEqual(gone, [], "в документах нет такого файла или раздела");
+  step(`ссылок на документы и их разделы ${ours.length}, все на месте`);
   return new Set(links.map(([, to]) => to).filter((to) => /^https?:/.test(to) && !to.startsWith(site)));
 }
+/** Якоря, которые GitHub даёт заголовкам документа. */
+const anchorsOf = (text) => new Set([...text.matchAll(/^#{1,6} +(.+)$/gm)].map(([, t]) => t.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-")));
 
 async function everyWidth() {
   await Promise.all([390, 768, 1100, 1920].flatMap((width) => PAGES.map(async (path) => {
@@ -159,39 +174,39 @@ async function home() {
   assert.equal(await href("GitHub"), REPO);
   for (const [name, title] of [["Посмотреть видеоинструкцию", "Видеоинструкция"], ["Возможности", "Возможности"]]) {
     await page.locator("main .hero").getByRole("link", { name, exact: true }).click();
-    assert.equal(await page.locator("h1").innerText(), title);
+    assert.equal(await read(page.locator("h1")), title);
     await page.goBack();
   }
   const slide = page.locator(".slide");
-  assert.match(await slide.innerText(), /Утро встаёт/);
+  assert.match(await read(slide), /Утро встаёт/);
   await page.locator("[data-play]").click();
-  assert.match(await slide.innerText(), /Радость моя/, "кнопка «Дальше» показывает припев");
+  assert.match(await read(slide), /Радость моя/, "кнопка «Дальше» показывает припев");
   await close(page, "главная");
 
   const moving = await open("/", { calm: false });
   await moving.locator(".slide.waiting").waitFor();
   await moving.locator("[data-play]").click(); // «Остановить»
   await moving.waitForFunction(() => !document.querySelector(".fly") && !document.querySelector(".slide.waiting"));
-  assert.match(await moving.locator(".slide").innerText(), /печаль/, "остановили: часть на слайде целиком");
+  assert.match(await read(moving.locator(".slide")), /печаль/, "остановили: часть на слайде целиком");
   await close(moving, "главная в движении");
   step("главная: четыре кнопки ведут куда надо, песня ложится на слайд, движение можно остановить");
 }
 
 async function version() {
-  const read = async (answer) => {
+  const facts = async (answer) => {
     const page = await open("/download/", { answer });
     await page.waitForTimeout(250);
-    const text = (await page.locator("[data-facts]").innerText()).replaceAll("\u00a0", " ");
-    const sum = await page.locator("[data-fact=sum]").innerText();
+    const text = await read(page.locator("[data-facts]"));
+    const sum = await read(page.locator("[data-fact=sum]"));
     const link = await page.locator("main").getByRole("link", { name: "Скачать для Windows" }).getAttribute("href");
     await close(page, "загрузка");
     assert.equal(link, `${REPO}/releases/latest/download/Skala-Setup-x64.exe`);
     return `${text}\n${sum}`;
   };
-  const good = await read(STABLE);
+  const good = await facts(STABLE);
   for (const part of ["9.8.7", "5 января 2027", "66 МБ", "архив этой версии", "ab".repeat(32)]) assert.ok(good.includes(part), `на странице загрузки нет «${part}»`);
-  for (const [what, answer] of [["пробная", { ...STABLE, tag_name: "v9.8.7-beta.3", prerelease: true }], ["пробная без пометки", { ...STABLE, tag_name: "v9.8.7-beta.3" }], ["служебный выпуск", { ...STABLE, tag_name: "updates" }], ["без установщика", { ...STABLE, assets: [] }], ["GitHub не ответил", null]]) {
-    const text = await read(answer);
+  for (const [what, answer] of [["пробная", { ...STABLE, tag_name: "v9.8.7-beta.3", prerelease: true }], ["помеченная пробной", { ...STABLE, prerelease: true }], ["пробная без пометки", { ...STABLE, tag_name: "v9.8.7-beta.3" }], ["служебный выпуск", { ...STABLE, tag_name: "updates" }], ["без установщика", { ...STABLE, assets: [] }], ["GitHub не ответил", null]]) {
+    const text = await facts(answer);
     assert.ok(!text.includes("9.8.7") && text.includes("последняя проверенная"), `${what}: выдана за последнюю версию`);
   }
   step("загрузка: версия, дата, размер и сумма из последнего выпуска; пробную и служебный выпуск за него не выдаём");
@@ -205,10 +220,10 @@ async function faq() {
   await page.getByLabel("Поиск по вопросам").fill("проектора");
   const some = await shown();
   assert.ok(some > 0 && some < all, `поиск оставил ${some} из ${all}`);
-  assert.match(await page.locator("[data-found]").innerText(), new RegExp(`${some}`));
+  assert.match(await read(page.locator("[data-found]")), new RegExp(`${some}`));
   await page.getByLabel("Поиск по вопросам").fill("абракадабра");
   assert.equal(await shown(), 0);
-  assert.match(await page.locator("[data-found]").innerText(), /нет/);
+  assert.match(await read(page.locator("[data-found]")), /нет/);
   await page.getByLabel("Поиск по вопросам").fill("");
   assert.equal(await shown(), all);
   await close(page, "вопросы");
@@ -248,13 +263,13 @@ async function hands() {
   assert.equal(await nav.isVisible(), false);
   await menu.click();
   await nav.getByRole("link", { name: "Вопросы" }).click();
-  assert.equal(await page.locator("h1").innerText(), "Вопросы и ответы");
+  assert.equal(await read(page.locator("h1")), "Вопросы и ответы");
   await close(page, "телефон");
   const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
   const bare = await plain.newPage();
   await bare.goto(`${site}/`);
   assert.equal(await bare.locator("#sections").isVisible(), true, "без скрипта разделы видны");
-  assert.match(await bare.locator(".slide").innerText(), /Утро встаёт/);
+  assert.match(await read(bare.locator(".slide")), /Утро встаёт/);
   await plain.close();
   step("телефон и клавиатура: меню открывается и закрывается, без скрипта страница читается");
 }
@@ -264,17 +279,13 @@ async function abroad(fromSite) {
   const texts = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md", ...readdirSync(join(root, "docs"), { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => join("docs", f))];
   const from = new Map([...fromSite].map((u) => [u, "сайт"]));
   for (const f of texts) for (const [, u] of readFileSync(join(root, f), "utf8").replace(/```[\s\S]*?```/g, "").matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)) from.set(u, f);
-  const main = /^https:\/\/github\.com\/ElPsy77\/skala-slides\/blob\/main\/([^#]+)/;
   const [dead, odd] = [[], []];
-  const list = [...from];
+  // Без своих файлов (их сверили выше), без подставного выпуска и без настроек: их GitHub показывает только владельцу.
+  const list = [...from].filter(([url]) => !url.startsWith(BLOB) && !url.includes(STABLE.tag_name) && !url.startsWith(`${REPO}/settings/`));
+  const asked = list.length;
   await Promise.all(Array.from({ length: 8 }, async () => {
     for (let one = list.pop(); one; one = list.pop()) {
       const [url, where] = one;
-      const own = main.exec(url);
-      if (own) { // файл этой же ветки: в main он появится вместе с ней
-        if (!existsSync(join(root, decodeURIComponent(own[1])))) dead.push(`${url} (${where})`);
-        continue;
-      }
       const status = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000), headers: { "user-agent": "Mozilla/5.0 (link check)" } }).then((r) => { void r.body?.cancel(); return r.status; }, (e) => e.cause?.code ?? e.name);
       if (status === 404 || status === 410) dead.push(`${url} (${where})`);
       else if (status !== 200) odd.push(`${status} ${url}`);
@@ -282,7 +293,7 @@ async function abroad(fromSite) {
   }));
   for (const o of odd) console.log(`  не ответил как обычно: ${o}`);
   assert.deepEqual(dead, [], "таких страниц больше нет");
-  step(`чужих адресов ${from.size}, пропавших страниц нет`);
+  step(`адресов в интернете ${asked}, пропавших страниц нет`);
 }
 
 try {

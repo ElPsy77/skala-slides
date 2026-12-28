@@ -17,5 +17,5 @@ for (const [i, [file, code]] of blocks.entries()) {
 }
 await browser.close();
 assert.deepEqual(bad, []);
-assert.ok(blocks.filter(([f]) => f === "architecture.md").length >= 9, "в architecture.md меньше девяти схем");
+assert.ok(blocks.filter(([f]) => f === "architecture.md").length === 11, "в architecture.md обещано одиннадцать схем");
 console.log(`  ок: схем ${blocks.length}, все рисуются`);

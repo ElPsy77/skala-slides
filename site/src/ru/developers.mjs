@@ -26,7 +26,7 @@ ${banner("Разработчикам", "Код открыт по лицензи�
       <tr><th scope="row">PowerPoint</th><td>python-pptx и lxml</td></tr>
     </tbody>
   </table>
-  <p class="actions">${button(doc("docs/architecture.md"), "Архитектура на девяти схемах", "dark")}${button(doc("docs/ROADMAP.md"), "План развития")}</p>
+  <p class="actions">${button(doc("docs/architecture.md"), "Архитектура на схемах", "dark")}${button(doc("docs/ROADMAP.md"), "План развития")}</p>
   </div></section>
   <section class="block"><h2>Запустить и проверить у себя</h2><div>
   <pre><code>git clone ${REPO}.git

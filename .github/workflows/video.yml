@@ -1,12 +1,12 @@
 name: Видеоинструкция
 
 # Снимает инструкцию заново: настоящая программа, настоящая модель, своя песня. Нужна, когда поменялся вид программы.
-# Готовое видео лежит на странице запуска внизу; в сайт его кладёт человек: site/public/videos/tutorial.mp4.
+# Готовое лежит на странице запуска внизу. Куда его положить, написано в site/video/README.md.
 on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["site/video/**", ".github/workflows/video.yml"]
+    paths: ["site/video/**", "!site/video/*.md", ".github/workflows/video.yml"]
 
 permissions:
   contents: read
